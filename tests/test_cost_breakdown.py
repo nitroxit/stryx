@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from agents.usage import Usage
 
-from strix.report import usage as usage_module
-from strix.report.usage import LLMUsageLedger
+from stryx.report import usage as usage_module
+from stryx.report.usage import LLMUsageLedger
 
 
 # USD per token, as LiteLLM would estimate it. A model not listed cannot be priced.

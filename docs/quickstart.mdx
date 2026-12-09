@@ -1,6 +1,6 @@
 ---
 title: "Quick Start"
-description: "Install Strix and run your first security scan"
+description: "Install Stryx and run your first security scan"
 ---
 
 ## Prerequisites
@@ -13,12 +13,12 @@ description: "Install Strix and run your first security scan"
 <Tabs>
   <Tab title="curl">
     ```bash
-    curl -sSL https://strix.ai/install | bash
+    pipx install git+https://github.com/nitroxit/stryx.git
     ```
   </Tab>
   <Tab title="pipx">
     ```bash
-    pipx install strix-agent
+    pipx install stryx-agent
     ```
   </Tab>
 </Tabs>
@@ -29,12 +29,12 @@ Set your LLM provider. We recommend GLM-5.3 through [Vercel AI Gateway](/llm-pro
 
 <CodeGroup>
 ```bash Vercel AI Gateway
-export STRIX_LLM="vercel_ai_gateway/zai/glm-5.3"
+export STRYX_LLM="vercel_ai_gateway/zai/glm-5.3"
 export LLM_API_KEY="your-api-key"
 ```
 
 ```bash OpenRouter
-export STRIX_LLM="openrouter/z-ai/glm-5.3"
+export STRYX_LLM="openrouter/z-ai/glm-5.3"
 export LLM_API_KEY="your-api-key"
 ```
 </CodeGroup>
@@ -46,32 +46,32 @@ For best results, use `zai/glm-5.3`, `deepseek/deepseek-v4.1-flash-1017`, `anthr
 ## Run Your First Scan
 
 ```bash
-strix --target ./your-app
+stryx --target ./your-app
 ```
 
 <Note>
-First run pulls the Docker sandbox image automatically. Results are saved to `strix_runs/<run-name>`.
+First run pulls the Docker sandbox image automatically. Results are saved to `stryx_runs/<run-name>`.
 </Note>
 
 ## Target Types
 
-Strix accepts multiple target types:
+Stryx accepts multiple target types:
 
 ```bash
 # Local codebase
-strix --target ./app-directory
+stryx --target ./app-directory
 
 # GitHub repository
-strix --target https://github.com/org/repo
+stryx --target https://github.com/org/repo
 
 # Live web application
-strix --target https://your-app.com
+stryx --target https://your-app.com
 
 # Multiple targets (white-box testing)
-strix -t https://github.com/org/repo -t https://your-app.com
+stryx -t https://github.com/org/repo -t https://your-app.com
 
 # Targets from a file, one target per non-empty, non-comment line
-strix --target-list ./targets.txt
+stryx --target-list ./targets.txt
 ```
 
 ## Next Steps

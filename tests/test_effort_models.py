@@ -1,4 +1,4 @@
-"""Tests for picking each sub-agent's model by effort (``STRIX_EFFORT_LLMS``)."""
+"""Tests for picking each sub-agent's model by effort (``STRYX_EFFORT_LLMS``)."""
 
 from __future__ import annotations
 
@@ -12,23 +12,23 @@ from agents import OpenAIChatCompletionsModel, OpenAIResponsesModel, RunConfig
 from agents.tool_context import ToolContext
 from agents.usage import Usage
 
-from strix.agents import factory
-from strix.config import loader
-from strix.config.models import (
+from stryx.agents import factory
+from stryx.config import loader
+from stryx.config.models import (
     provider_for_model,
     resolve_api_type,
     resolve_effort_models,
     uses_chat_completions_tool_schema,
 )
-from strix.config.settings import LlmSettings, Settings
-from strix.core import execution
-from strix.core.agents import AgentCoordinator
-from strix.core.execution import respawn_subagents, spawn_child_agent
-from strix.core.hooks import LLM_MODEL_KEY, ReportUsageHooks
-from strix.interface import scan_setup
-from strix.report import usage as usage_module
-from strix.report.usage import LLMUsageLedger
-from strix.tools.agents_graph.tools import create_agent
+from stryx.config.settings import LlmSettings, Settings
+from stryx.core import execution
+from stryx.core.agents import AgentCoordinator
+from stryx.core.execution import respawn_subagents, spawn_child_agent
+from stryx.core.hooks import LLM_MODEL_KEY, ReportUsageHooks
+from stryx.interface import scan_setup
+from stryx.report import usage as usage_module
+from stryx.report.usage import LLMUsageLedger
+from stryx.tools.agents_graph.tools import create_agent
 
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ HIGH = "openai/gpt-5"
 
 def _settings(effort_models: Any, main: str = MAIN, api_base: str | None = None) -> Settings:
     return Settings(
-        llm=LlmSettings(STRIX_LLM=main, STRIX_EFFORT_LLMS=effort_models, LLM_API_BASE=api_base)
+        llm=LlmSettings(STRYX_LLM=main, STRYX_EFFORT_LLMS=effort_models, LLM_API_BASE=api_base)
     )
 
 
@@ -65,7 +65,7 @@ def test_effort_models_are_a_comma_separated_list_or_a_json_array(
 
 
 def test_effort_models_are_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("STRIX_EFFORT_LLMS", f"{LOW},{HIGH}")
+    monkeypatch.setenv("STRYX_EFFORT_LLMS", f"{LOW},{HIGH}")
 
     assert LlmSettings().effort_models == [LOW, HIGH]
 
@@ -79,7 +79,7 @@ def test_effort_models_keep_their_order_repeats_and_the_main_model() -> None:
 def test_an_effort_model_on_another_provider_is_refused() -> None:
     names = [LOW, "anthropic/claude-sonnet-4-5"]
 
-    with pytest.raises(ValueError, match=r"STRIX_EFFORT_LLMS=anthropic/.* different provider"):
+    with pytest.raises(ValueError, match=r"STRYX_EFFORT_LLMS=anthropic/.* different provider"):
         resolve_effort_models(MAIN, _settings(names))
     # One LLM_API_BASE serves every model.
     assert resolve_effort_models(MAIN, _settings(names, api_base="https://gw.example/v1")) == names
@@ -128,7 +128,7 @@ def test_an_effort_models_client_and_tools_use_its_own_api_route(
 ) -> None:
     """The process-wide route is the main model's; an effort model's is worked out for it."""
     monkeypatch.setenv("OPENAI_API_KEY", "main-key")
-    settings = Settings(llm=LlmSettings(STRIX_LLM=MAIN, STRIX_API_TYPE=api_type))
+    settings = Settings(llm=LlmSettings(STRYX_LLM=MAIN, STRYX_API_TYPE=api_type))
 
     model: Any = provider_for_model(name, settings).get_model(name)
     while hasattr(model, "_inner"):
@@ -162,7 +162,7 @@ def test_a_changed_connection_drops_the_stored_effort_models(
 ) -> None:
     target = tmp_path / "cli-config.json"
     target.write_text(
-        json.dumps({"env": {"STRIX_LLM": "file-model", "STRIX_EFFORT_LLMS": f"{LOW},{HIGH}"}}),
+        json.dumps({"env": {"STRYX_LLM": "file-model", "STRYX_EFFORT_LLMS": f"{LOW},{HIGH}"}}),
         encoding="utf-8",
     )
     monkeypatch.setattr(loader, "_cached", None)
@@ -171,7 +171,7 @@ def test_a_changed_connection_drops_the_stored_effort_models(
     assert loader.load_settings().llm.effort_models == [LOW, HIGH]
 
     monkeypatch.setattr(loader, "_cached", None)
-    monkeypatch.setenv("STRIX_LLM", "env-model")
+    monkeypatch.setenv("STRYX_LLM", "env-model")
 
     assert loader.load_settings().llm.effort_models == []
 
@@ -194,7 +194,7 @@ def _spawn_tool(agent: Any) -> Any:
 
 @pytest.mark.parametrize("levels", [2, 3])
 def test_root_and_child_agents_get_the_same_effort_scale_and_no_model(levels: int) -> None:
-    root = _spawn_tool(factory.build_strix_agent(is_root=True, effort_levels=levels))
+    root = _spawn_tool(factory.build_stryx_agent(is_root=True, effort_levels=levels))
     child = _spawn_tool(factory.make_child_factory(effort_levels=levels)(name="c", skills=[]))
 
     effort = root.params_json_schema["properties"]["effort"]
@@ -207,7 +207,7 @@ def test_root_and_child_agents_get_the_same_effort_scale_and_no_model(levels: in
 
 def test_without_the_setting_no_agent_is_asked_for_an_effort() -> None:
     for agent in (
-        factory.build_strix_agent(is_root=True),
+        factory.build_stryx_agent(is_root=True),
         factory.make_child_factory()(name="child", skills=[]),
     ):
         schema = _spawn_tool(agent).params_json_schema
@@ -293,7 +293,7 @@ class _Scan:
 @pytest.fixture
 async def scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     scan = _Scan(tmp_path, monkeypatch)
-    await scan.coordinator.register("root", "strix", parent_id=None)
+    await scan.coordinator.register("root", "stryx", parent_id=None)
     yield scan
     scan.close()
 
@@ -379,7 +379,7 @@ async def test_usage_is_recorded_against_the_model_the_agent_ran_on(
     state.get_total_llm_cost.return_value = 0.0
     ctx = MagicMock(context=context)
 
-    with patch("strix.core.hooks.get_global_report_state", return_value=state):
+    with patch("stryx.core.hooks.get_global_report_state", return_value=state):
         await ReportUsageHooks(model=MAIN).on_llm_end(ctx, MagicMock(), MagicMock(usage=Usage()))
 
     assert state.record_sdk_usage.call_args.kwargs["model"] == expected

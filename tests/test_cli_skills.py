@@ -1,4 +1,4 @@
-"""Tests for the --skills and --skills-dir CLI flags and STRIX_SKILLS_DIR."""
+"""Tests for the --skills and --skills-dir CLI flags and STRYX_SKILLS_DIR."""
 
 from __future__ import annotations
 
@@ -11,18 +11,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from strix import skills as skills_pkg
-from strix.agents.prompt import render_system_prompt
-from strix.report.state import ReportState
+from stryx import skills as skills_pkg
+from stryx.agents.prompt import render_system_prompt
+from stryx.report.state import ReportState
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-cli_main: Any = importlib.import_module("strix.interface.main")
+cli_main: Any = importlib.import_module("stryx.interface.main")
 
-ARGV = ["strix", "-t", "https://test.com/", "-n"]
+ARGV = ["stryx", "-t", "https://test.com/", "-n"]
 
 
 def _stub_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,8 +208,8 @@ def _resumable_record(skills: list[str]) -> dict[str, Any]:
 def test_resume_restores_persisted_skills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_settings(monkeypatch)
     monkeypatch.chdir(tmp_path)
-    _write_resumable_run(tmp_path / "strix_runs", "pentest_abcd", _resumable_record(["idor"]))
-    monkeypatch.setattr(sys, "argv", ["strix", "--resume", "pentest_abcd"])
+    _write_resumable_run(tmp_path / "stryx_runs", "pentest_abcd", _resumable_record(["idor"]))
+    monkeypatch.setattr(sys, "argv", ["stryx", "--resume", "pentest_abcd"])
 
     assert cli_main.parse_arguments().skills == ["idor"]
 
@@ -217,9 +217,9 @@ def test_resume_restores_persisted_skills(tmp_path: Path, monkeypatch: pytest.Mo
 def test_resume_explicit_skills_flag_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _stub_settings(monkeypatch)
     monkeypatch.chdir(tmp_path)
-    _write_resumable_run(tmp_path / "strix_runs", "pentest_abcd", _resumable_record(["idor"]))
+    _write_resumable_run(tmp_path / "stryx_runs", "pentest_abcd", _resumable_record(["idor"]))
     monkeypatch.setattr(
-        sys, "argv", ["strix", "--resume", "pentest_abcd", "--skills", "business_logic"]
+        sys, "argv", ["stryx", "--resume", "pentest_abcd", "--skills", "business_logic"]
     )
 
     assert cli_main.parse_arguments().skills == ["business_logic"]

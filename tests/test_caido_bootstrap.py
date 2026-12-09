@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from strix.runtime.caido_bootstrap import bootstrap_caido, start_proxy_fallback
+from stryx.runtime.caido_bootstrap import bootstrap_caido, start_proxy_fallback
 
 
 class _FakeExecResult:

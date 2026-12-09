@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from agents.tool_context import ToolContext
 
-from strix.tools.test_objects import tools as registry
-from strix.tools.test_objects.tools import with_registration_reminder
+from stryx.tools.test_objects import tools as registry
+from stryx.tools.test_objects.tools import with_registration_reminder
 
 
 def _fresh(tmp_path: Path) -> None:

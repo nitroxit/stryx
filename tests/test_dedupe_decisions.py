@@ -11,10 +11,10 @@ from agents.items import ModelResponse
 from agents.usage import Usage
 from openai.types.responses import ResponseOutputMessage, ResponseOutputText
 
-from strix.config import loader
-from strix.report import dedupe
-from strix.report.state import ReportState, get_global_report_state, set_global_report_state
-from strix.tools.reporting.tool import _do_create
+from stryx.config import loader
+from stryx.report import dedupe
+from stryx.report.state import ReportState, get_global_report_state, set_global_report_state
+from stryx.tools.reporting.tool import _do_create
 
 
 if TYPE_CHECKING:

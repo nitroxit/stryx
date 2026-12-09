@@ -1,7 +1,7 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "maple",
-  "name": "Strix",
+  "name": "Stryx",
   "colors": {
     "primary": "#000000",
     "light": "#ffffff",
@@ -72,31 +72,14 @@
             ]
           }
         ]
-      },
-      {
-        "tab": "Cloud",
-        "groups": [
-          {
-            "group": "Strix Cloud",
-            "pages": [
-              "cloud/overview",
-              "cloud/cli"
-            ]
-          }
-        ]
       }
     ],
     "global": {
       "anchors": [
         {
           "anchor": "GitHub",
-          "href": "https://github.com/usestrix/strix",
+          "href": "https://github.com/nitroxit/stryx",
           "icon": "github"
-        },
-        {
-          "anchor": "Discord",
-          "href": "https://discord.gg/strix-ai",
-          "icon": "discord"
         }
       ]
     }
@@ -105,15 +88,14 @@
     "links": [],
     "primary": {
       "type": "button",
-      "label": "Try Strix Cloud",
-      "href": "https://app.strix.ai"
+      "label": "GitHub",
+      "href": "https://github.com/nitroxit/stryx"
     }
   },
   "footer": {
     "socials": {
-      "x": "https://x.com/strix_ai",
-      "github": "https://github.com/usestrix",
-      "discord": "https://discord.gg/strix-ai"
+      "x": "https://x.com/stryx_ai",
+      "github": "https://github.com/nitroxit"
     }
   },
   "fonts": {

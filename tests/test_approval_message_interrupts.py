@@ -21,11 +21,11 @@ from openai.types.responses import (
     ResponseOutputText,
 )
 
-from strix.config.settings import ActionApprovalSettings
-from strix.core import execution
-from strix.core.action_approvals import ActionApprovalGuard, guard_function_tool
-from strix.core.agents import AgentCoordinator
-from strix.tools.agents_graph.tools import agent_finish, wait_for_agents
+from stryx.config.settings import ActionApprovalSettings
+from stryx.core import execution
+from stryx.core.action_approvals import ActionApprovalGuard, guard_function_tool
+from stryx.core.agents import AgentCoordinator
+from stryx.tools.agents_graph.tools import agent_finish, wait_for_agents
 
 
 if TYPE_CHECKING:

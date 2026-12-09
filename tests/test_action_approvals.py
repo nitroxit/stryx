@@ -21,21 +21,21 @@ from agents.tool_context import ToolContext
 from openai.types.responses import ResponseOutputMessage, ResponseOutputText
 from pydantic import ValidationError
 
-from strix.agents import factory
-from strix.agents.factory import _wrap_exec_command, _wrap_write_stdin
-from strix.config.settings import ActionApprovalSettings, LlmSettings, Settings
-from strix.core import action_approvals, inputs, runner
-from strix.core.action_approval_files import script_paths
-from strix.core.action_approvals import (
+from stryx.agents import factory
+from stryx.agents.factory import _wrap_exec_command, _wrap_write_stdin
+from stryx.config.settings import ActionApprovalSettings, LlmSettings, Settings
+from stryx.core import action_approvals, inputs, runner
+from stryx.core.action_approval_files import script_paths
+from stryx.core.action_approvals import (
     ActionApprovalGuard,
     LlmJudge,
     build_execution_facts,
 )
-from strix.core.agents import AgentCoordinator
-from strix.tools.mcp.agent_tools import call_mcp
-from strix.tools.proxy import caido_api
-from strix.tools.proxy import tools as proxy_tools
-from strix.tools.proxy.tools import repeat_request
+from stryx.core.agents import AgentCoordinator
+from stryx.tools.mcp.agent_tools import call_mcp
+from stryx.tools.proxy import caido_api
+from stryx.tools.proxy import tools as proxy_tools
+from stryx.tools.proxy.tools import repeat_request
 from tests.test_runner_root_prompt import _patch_engine_scaffold
 
 
@@ -503,10 +503,10 @@ def test_settings_defaults_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "threshold" not in ActionApprovalSettings.model_fields
     assert "tools" not in ActionApprovalSettings.model_fields
     assert not Settings().action_approvals.enabled
-    monkeypatch.setenv("STRIX_ACTION_APPROVALS", "true")
-    monkeypatch.setenv("STRIX_ACTION_APPROVAL_MODE", "AUTO")
-    monkeypatch.setenv("STRIX_ACTION_APPROVAL_TOOLS", '["exec_command"]')
-    monkeypatch.setenv("STRIX_ACTION_APPROVAL_MODEL", "deepseek/deepseek-chat")
+    monkeypatch.setenv("STRYX_ACTION_APPROVALS", "true")
+    monkeypatch.setenv("STRYX_ACTION_APPROVAL_MODE", "AUTO")
+    monkeypatch.setenv("STRYX_ACTION_APPROVAL_TOOLS", '["exec_command"]')
+    monkeypatch.setenv("STRYX_ACTION_APPROVAL_MODEL", "deepseek/deepseek-chat")
     monkeypatch.setenv("ACTION_APPROVAL_API_BASE", "https://judge.test/v1")
     monkeypatch.setenv("ACTION_APPROVAL_API_KEY", "primary-key")
     resolved = ActionApprovalSettings()
@@ -522,8 +522,8 @@ def test_settings_defaults_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_legacy_controls_cannot_disable_checks(
     monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
-    monkeypatch.setenv("STRIX_ACTION_APPROVAL_TOOLS", "not JSON")
-    monkeypatch.setenv("STRIX_ACTION_APPROVAL_THRESHOLD", "not a number")
+    monkeypatch.setenv("STRYX_ACTION_APPROVAL_TOOLS", "not JSON")
+    monkeypatch.setenv("STRYX_ACTION_APPROVAL_THRESHOLD", "not a number")
     settings = _settings(tools=[], threshold=1)
     assert "tools" not in settings.model_dump()
     assert "threshold" not in settings.model_dump()
@@ -1213,7 +1213,7 @@ async def test_runner_supplies_execution_facts(
         return await loop(*args, **kwargs)
 
     monkeypatch.setattr(runner, "run_agent_loop", capture_context)
-    await runner.run_strix_scan(
+    await runner.run_stryx_scan(
         scan_config=config,
         scan_id="execution-facts",
         image="test",
@@ -1236,7 +1236,7 @@ async def test_runner_attaches_scan_override_and_sink_then_closes_guard(
     override = _settings(enabled=enabled)
     events: list[dict[str, Any]] = []
     sink = events.append
-    await runner.run_strix_scan(
+    await runner.run_stryx_scan(
         scan_config={"targets": [], "scan_mode": "deep"},
         scan_id="scan-approvals",
         image="test",
@@ -1264,7 +1264,7 @@ async def test_runner_model_override_is_checker_default_without_environment_mode
     provider, _ = _fake_llm(monkeypatch, '{"risky":false,"category":"safe","reason":"Read only."}')
     monkeypatch.setattr(action_approvals, "load_settings", lambda: settings)
     coordinator = AgentCoordinator()
-    await runner.run_strix_scan(
+    await runner.run_stryx_scan(
         scan_config={"targets": [], "scan_mode": "deep"},
         scan_id="approval-model-override",
         image="test",
@@ -1298,7 +1298,7 @@ async def test_headless_ask_warning_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     _patch_engine_scaffold(monkeypatch, tmp_path, {})
-    await runner.run_strix_scan(
+    await runner.run_stryx_scan(
         scan_config={"targets": [], "scan_mode": "deep"},
         scan_id="scan-warning",
         image="test",
@@ -1333,7 +1333,7 @@ def _fake_llm(monkeypatch: pytest.MonkeyPatch, *outputs: str) -> tuple[Mock, Asy
     provider = Mock()
     provider.return_value.get_model.return_value.get_response = get_response
     provider.return_value.get_model.return_value.get_retry_advice.return_value = None
-    monkeypatch.setattr(action_approvals, "StrixProvider", provider)
+    monkeypatch.setattr(action_approvals, "StryxProvider", provider)
     monkeypatch.setattr(action_approvals, "configure_sdk_model_defaults", Mock())
     monkeypatch.setattr(
         action_approvals,
@@ -1607,7 +1607,7 @@ async def test_permanent_first_pass_error_blocks_without_running_action(
     assert blocked["approval_id"]
     assert blocked["approval_id"] == checked["approval_id"]
     assert blocked["decision"] == "blocked"
-    assert blocked["decided_by"] == "strix"
+    assert blocked["decided_by"] == "stryx"
     assert blocked["expires_at"] is None
     assert blocked["reason"] == "the approval judge could not assess the action"
     assert not guard.pending()

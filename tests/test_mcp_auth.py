@@ -10,10 +10,10 @@ import httpx
 import pytest
 from mcp.types import CallToolResult, TextContent, Tool
 
-from strix.tools.mcp import BearerAuth, McpConnectionConfig, McpConnectionRequest, McpRegistry
-from strix.tools.mcp import client as mcp_client
-from strix.tools.mcp import session as mcp_session
-from strix.tools.mcp.auth import RefreshingBearerAuth
+from stryx.tools.mcp import BearerAuth, McpConnectionConfig, McpConnectionRequest, McpRegistry
+from stryx.tools.mcp import client as mcp_client
+from stryx.tools.mcp import session as mcp_session
+from stryx.tools.mcp.auth import RefreshingBearerAuth
 
 
 def _config() -> McpConnectionConfig:

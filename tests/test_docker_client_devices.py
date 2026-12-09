@@ -1,10 +1,10 @@
-"""``STRIX_DOCKER_SANDBOX_DEVICES`` passes host devices through to the sandbox container."""
+"""``STRYX_DOCKER_SANDBOX_DEVICES`` passes host devices through to the sandbox container."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from strix.runtime import docker_client
+from stryx.runtime import docker_client
 
 
 if TYPE_CHECKING:

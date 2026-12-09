@@ -11,15 +11,15 @@ import pytest
 from litellm.litellm_core_utils.exception_mapping_utils import exception_type
 from openai import APIStatusError, PermissionDeniedError, RateLimitError
 
-from strix.config import load_settings
-from strix.config.models import provider_quota_pause
-from strix.config.settings import Settings
-from strix.core import execution
-from strix.core.agents import AgentCoordinator, BudgetPolicy
-from strix.core.execution import run_agent_loop
-from strix.core.hooks import BudgetPausedError, ReportUsageHooks
-from strix.core.sessions import open_agent_session
-from strix.llm.provider_errors import classify_provider_failure
+from stryx.config import load_settings
+from stryx.config.models import provider_quota_pause
+from stryx.config.settings import Settings
+from stryx.core import execution
+from stryx.core.agents import AgentCoordinator, BudgetPolicy
+from stryx.core.execution import run_agent_loop
+from stryx.core.hooks import BudgetPausedError, ReportUsageHooks
+from stryx.core.sessions import open_agent_session
+from stryx.llm.provider_errors import classify_provider_failure
 
 
 if TYPE_CHECKING:
@@ -188,7 +188,7 @@ def test_litellm_mapped_openai_errors_keep_their_meaning() -> None:
 def opted_in(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = load_settings()
     monkeypatch.setattr(
-        "strix.config.models.load_settings",
+        "stryx.config.models.load_settings",
         lambda: settings.model_copy(
             update={"llm": settings.llm.model_copy(update={"pause_on_provider_quota": True})}
         ),
@@ -198,7 +198,7 @@ def opted_in(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_pausing_is_off_unless_opted_in(monkeypatch: pytest.MonkeyPatch) -> None:
     exc = _status_error(RateLimitError, 429, {"code": "insufficient_quota"})
     assert classify_provider_failure(exc) == "provider_quota"
-    monkeypatch.delenv("STRIX_PAUSE_ON_PROVIDER_QUOTA", raising=False)
+    monkeypatch.delenv("STRYX_PAUSE_ON_PROVIDER_QUOTA", raising=False)
     assert Settings().llm.pause_on_provider_quota is False
     assert provider_quota_pause(exc) is None
 
@@ -358,7 +358,7 @@ async def test_scan_pauses_on_quota_and_finishes_after_it_is_restored(
 
     monkeypatch.setattr(execution, "Runner", _Runner)
     monkeypatch.setattr(execution, "_compact_session", _noop_compact)
-    monkeypatch.setattr("strix.core.hooks.get_global_report_state", lambda: None)
+    monkeypatch.setattr("stryx.core.hooks.get_global_report_state", lambda: None)
 
     tasks = []
     for agent_id, parent in (("root", None), ("child", "root")):
@@ -430,7 +430,7 @@ async def test_scan_fails_on_quota_as_before_when_not_opted_in(
     monkeypatch.setattr(execution, "Runner", _Runner)
     monkeypatch.setattr(execution, "_compact_session", _noop_compact)
     monkeypatch.setattr(execution, "_transient_model_retry_delay", lambda _attempt: 0.0)
-    monkeypatch.setattr("strix.core.hooks.get_global_report_state", lambda: None)
+    monkeypatch.setattr("stryx.core.hooks.get_global_report_state", lambda: None)
 
     await coordinator.register("root", "root", None)
     with pytest.raises(RateLimitError):
@@ -475,7 +475,7 @@ async def test_restarted_agent_reads_messages_queued_while_it_was_parked(
 
     monkeypatch.setattr(execution, "Runner", _Runner)
     monkeypatch.setattr(execution, "_compact_session", _noop_compact)
-    monkeypatch.setattr("strix.core.hooks.get_global_report_state", lambda: None)
+    monkeypatch.setattr("stryx.core.hooks.get_global_report_state", lambda: None)
 
     session = open_agent_session("child", tmp_path / "agents.sqlite")
     await asyncio.wait_for(

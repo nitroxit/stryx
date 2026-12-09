@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from strix.interface.tui import approval_history
+from stryx.interface.tui import approval_history
 
 
 @pytest.fixture(autouse=True)
@@ -13,19 +13,19 @@ def _isolate_mcp_config(
 ) -> None:
     """Keep the whole suite from reading the developer's real MCP config.
 
-    ``run_strix_scan`` connects the MCP servers listed in
-    ``~/.strix/mcp-servers.json`` and threads an inventory of them into the
+    ``run_stryx_scan`` connects the MCP servers listed in
+    ``~/.stryx/mcp-servers.json`` and threads an inventory of them into the
     prompt context. Without isolation, any test that drives the runner on a
     machine that has a real config would do real network I/O and see MCP
     connections it never asked for. Point the loader at a path that does not
     exist so it resolves to "no connections", and clear the per-run selection
     env vars. Tests that exercise the loader itself set their own
-    ``STRIX_MCP_CONFIG`` after this runs and so override it.
+    ``STRYX_MCP_CONFIG`` after this runs and so override it.
     """
     missing = tmp_path_factory.mktemp("mcp-isolation") / "no-servers.json"
-    monkeypatch.setenv("STRIX_MCP_CONFIG", str(missing))
-    monkeypatch.delenv("STRIX_MCP_ONLY", raising=False)
-    monkeypatch.delenv("STRIX_MCP_EXCLUDE", raising=False)
+    monkeypatch.setenv("STRYX_MCP_CONFIG", str(missing))
+    monkeypatch.delenv("STRYX_MCP_ONLY", raising=False)
+    monkeypatch.delenv("STRYX_MCP_EXCLUDE", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -44,22 +44,10 @@ def _plain_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_wallet_config(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep a developer's real mppx wallet out of the top-up tests.
-
-    ``strix cloud billing topup`` chooses the Stripe Link flow or the
-    preconfigured mppx wallet from these variables, so leaving them set would
-    silently switch which branch a test runs.
-    """
-    for name in ("MPPX_ACCOUNT", "MPPX_STRIPE_SECRET_KEY", "MPPX_STRIPE_PAYMENT_METHOD"):
-        monkeypatch.delenv(name, raising=False)
-
-
-@pytest.fixture(autouse=True)
 def _isolate_approval_history(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """Keep approval history out of the developer's real ``~/.strix``."""
+    """Keep approval history out of the developer's real ``~/.stryx``."""
     monkeypatch.setattr(
         approval_history, "HISTORY_DIR", tmp_path_factory.mktemp("approval-history")
     )

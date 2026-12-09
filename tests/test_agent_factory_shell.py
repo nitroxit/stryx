@@ -12,9 +12,9 @@ from agents.sandbox.capabilities import Shell
 from agents.sandbox.capabilities.tools.shell_tool import ExecCommandTool, WriteStdinTool
 from agents.tool import CustomTool, FunctionTool
 
-from strix.agents import factory
-from strix.config import load_settings
-from strix.config.settings import ActionApprovalSettings
+from stryx.agents import factory
+from stryx.config import load_settings
+from stryx.config.settings import ActionApprovalSettings
 
 
 @pytest.mark.parametrize("is_root", [False, True])
@@ -28,11 +28,11 @@ def test_real_agent_shell_tools_with_approvals_enabled(
     chat_completions: bool,
     strict_schemas: bool,
 ) -> None:
-    monkeypatch.setenv("STRIX_ACTION_APPROVALS", "true")
+    monkeypatch.setenv("STRYX_ACTION_APPROVALS", "true")
     settings = load_settings().model_copy(update={"action_approvals": ActionApprovalSettings()})
     assert settings.action_approvals.enabled
     monkeypatch.setattr(factory, "load_settings", lambda: settings)
-    agent = factory.build_strix_agent(
+    agent = factory.build_stryx_agent(
         is_root=is_root,
         chat_completions_tools=chat_completions,
         strict_tool_schemas=strict_schemas,
@@ -254,17 +254,17 @@ async def test_chat_completions_filesystem_custom_tool_becomes_function_tool() -
 
 
 def test_function_tools_are_result_bounded() -> None:
-    agent = factory.build_strix_agent(is_root=True)
+    agent = factory.build_stryx_agent(is_root=True)
     by_name = {t.name: t for t in agent.tools}
 
-    assert getattr(by_name["think"], "_strix_bounded", False) is True
+    assert getattr(by_name["think"], "_stryx_bounded", False) is True
 
 
 @pytest.mark.parametrize(("supports_images", "has_view_image"), [(True, True), (False, False)])
 def test_view_image_is_left_out_for_text_only_models(
     supports_images: bool, has_view_image: bool
 ) -> None:
-    agent = factory.build_strix_agent(is_root=True, supports_images=supports_images)
+    agent = factory.build_stryx_agent(is_root=True, supports_images=supports_images)
     filesystem = agent.capabilities[0]
     filesystem.bind(cast("Any", object()))
 

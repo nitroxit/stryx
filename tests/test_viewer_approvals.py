@@ -10,15 +10,15 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from agents import RunContextWrapper
 
-from strix.config.settings import ActionApprovalSettings
-from strix.core.action_approvals import ActionApprovalGuard
-from strix.core.agents import AgentCoordinator
-from strix.interface.tui import approval_history
-from strix.interface.tui.approval_history import read_approval_history, record_approval_history
-from strix.interface.tui.backend.controller import TuiController
-from strix.interface.tui.runtime import GoTuiRuntime
-from strix.interface.viewer.server import serve
-from strix.interface.viewer.transcript import build_run_state
+from stryx.config.settings import ActionApprovalSettings
+from stryx.core.action_approvals import ActionApprovalGuard
+from stryx.core.agents import AgentCoordinator
+from stryx.interface.tui import approval_history
+from stryx.interface.tui.approval_history import read_approval_history, record_approval_history
+from stryx.interface.tui.backend.controller import TuiController
+from stryx.interface.tui.runtime import GoTuiRuntime
+from stryx.interface.viewer.server import serve
+from stryx.interface.viewer.transcript import build_run_state
 from tests.test_tui_backend_controller import args
 from tests.test_viewer import _bundle, _get, _get_status, _make_run, _post, _session_cookie
 

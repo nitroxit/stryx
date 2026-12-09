@@ -3,10 +3,10 @@ title: "Introduction"
 description: "Open-source AI hackers to secure your apps"
 ---
 
-Strix are autonomous AI agents that act like real hackers—they run your code dynamically, find vulnerabilities, and validate them with proof-of-concepts. Built for developers and security teams who need fast, accurate security testing without the overhead of manual pentesting or the false positives of static analysis tools.
+Stryx are autonomous AI agents that act like real hackers—they run your code dynamically, find vulnerabilities, and validate them with proof-of-concepts. Built for developers and security teams who need fast, accurate security testing without the overhead of manual pentesting or the false positives of static analysis tools.
 
 <Frame>
-  <img src="/images/screenshot.png" alt="Strix Demo" />
+  <img src="/images/screenshot.png" alt="Stryx Demo" />
 </Frame>
 
 <CardGroup cols={2}>
@@ -40,7 +40,7 @@ Strix are autonomous AI agents that act like real hackers—they run your code d
 
 ## Security Tools
 
-Strix agents come equipped with a comprehensive toolkit:
+Stryx agents come equipped with a comprehensive toolkit:
 
 | Tool | Purpose |
 |------|---------|
@@ -65,7 +65,7 @@ Strix agents come equipped with a comprehensive toolkit:
 
 ## Multi-Agent Architecture
 
-Strix uses a graph of specialized agents for comprehensive security testing:
+Stryx uses a graph of specialized agents for comprehensive security testing:
 
 - **Distributed Workflows** — Specialized agents for different attacks and assets
 - **Scalable Testing** — Parallel execution for fast comprehensive coverage
@@ -76,36 +76,33 @@ Strix uses a graph of specialized agents for comprehensive security testing:
 <CodeGroup>
 ```bash Vercel AI Gateway
 # Install
-curl -sSL https://strix.ai/install | bash
+pipx install git+https://github.com/nitroxit/stryx.git
 
 # Configure
-export STRIX_LLM="vercel_ai_gateway/zai/glm-5.3"
+export STRYX_LLM="vercel_ai_gateway/zai/glm-5.3"
 export LLM_API_KEY="your-api-key"
 
 # Scan
-strix --target ./your-app
+stryx --target ./your-app
 ```
 
 ```bash OpenRouter
 # Install
-curl -sSL https://strix.ai/install | bash
+pipx install git+https://github.com/nitroxit/stryx.git
 
 # Configure
-export STRIX_LLM="openrouter/z-ai/glm-5.3"
+export STRYX_LLM="openrouter/z-ai/glm-5.3"
 export LLM_API_KEY="your-api-key"
 
 # Scan
-strix --target ./your-app
+stryx --target ./your-app
 ```
 </CodeGroup>
 
 ## Community
 
 <CardGroup cols={2}>
-  <Card title="Discord" icon="discord" href="https://discord.gg/strix-ai">
-    Join the community for help and discussion.
-  </Card>
-  <Card title="GitHub" icon="github" href="https://github.com/usestrix/strix">
+  <Card title="GitHub" icon="github" href="https://github.com/nitroxit/stryx">
     Star the repo and contribute.
   </Card>
 </CardGroup>

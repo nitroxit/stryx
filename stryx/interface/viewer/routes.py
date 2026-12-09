@@ -1,0 +1,278 @@
+"""Workspace API routes for the viewer: triage, reports, analytics and integrations.
+
+Every route here requires the viewer session (the caller in ``server.py``
+checks it) except ``handle_share``, whose unguessable expiring token is the
+capability. Handlers return a ``Reply`` so the HTTP layer stays in one place.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from http import HTTPStatus
+from typing import TYPE_CHECKING, Any
+
+from stryx.core.paths import run_record_path
+from stryx.interface.viewer import exports, insights, integrations, workspace
+from stryx.interface.viewer.transcript import read_run_summary
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+MAX_BODY = 4_000_000
+
+GET_ROUTES = frozenset(
+    {
+        "/api/settings",
+        "/api/findings",
+        "/api/analytics",
+        "/api/compare",
+        "/api/assets",
+        "/api/search",
+        "/api/audit",
+        "/api/shares",
+        "/api/export",
+        "/api/report/pdf",
+        "/api/schedules",
+    }
+)
+
+POST_ROUTES = frozenset(
+    {
+        "/api/settings",
+        "/api/triage",
+        "/api/report/pdf",
+        "/api/webhooks/test",
+        "/api/findings/push",
+        "/api/shares",
+        "/api/shares/revoke",
+    }
+)
+
+
+@dataclass
+class Reply:
+    status: HTTPStatus
+    payload: Any = None
+    body: bytes = b""
+    content_type: str = "application/json"
+    filename: str | None = None
+
+
+def _ok(payload: Any) -> Reply:
+    return Reply(HTTPStatus.OK, payload)
+
+
+def _err(status: HTTPStatus, code: str) -> Reply:
+    return Reply(status, {"error": code})
+
+
+def _file(body: bytes, content_type: str, filename: str | None) -> Reply:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", filename or "")[:120] or None
+    return Reply(HTTPStatus.OK, body=body, content_type=content_type, filename=safe)
+
+
+def _q(query: dict[str, list[str]], key: str) -> str:
+    values = query.get(key) or [""]
+    return str(values[0] or "")
+
+
+def _run(state: Any, name: Any) -> Path | None:
+    """Resolve a run name to a run directory under the viewer's base dir."""
+    if not name:
+        return state.run_dir
+    base = state.base_dir.resolve()
+    candidate = (base / str(name)).resolve()
+    if candidate.parent != base or not run_record_path(candidate).is_file():
+        return None
+    return candidate
+
+
+def _report_options(raw: Any) -> dict[str, Any]:
+    """Saved branding/asset names/SLA, overridden by the builder's options."""
+    settings = workspace.get_settings()
+    merged: dict[str, Any] = {
+        **(settings.get("branding") or {}),
+        "assetNames": settings.get("assetNames") or {},
+        "sla": settings.get("sla") or {},
+    }
+    if isinstance(raw, dict):
+        merged.update({k: v for k, v in raw.items() if v not in (None, "")})
+    return merged
+
+
+def handle_get(path: str, query: dict[str, list[str]], state: Any) -> Reply:
+    base = state.base_dir
+    if path == "/api/settings":
+        return _ok(workspace.get_settings())
+    if path == "/api/schedules":
+        return _ok({"schedules": workspace.get_settings().get("schedules") or []})
+    if path == "/api/analytics":
+        return _ok(insights.analytics(base))
+    if path == "/api/assets":
+        return _ok({"assets": insights.asset_inventory(base)})
+    if path == "/api/search":
+        return _ok({"results": insights.search(base, _q(query, "q"))})
+    if path == "/api/shares":
+        return _ok({"shares": workspace.list_shares()})
+    if path == "/api/audit":
+        entries = workspace.read_audit()
+        if _q(query, "format") == "csv":
+            body = workspace.audit_csv(entries).encode("utf-8")
+            return _file(body, "text/csv; charset=utf-8", "stryx-audit-log.csv")
+        return _ok({"entries": entries})
+    if path == "/api/compare":
+        result = insights.compare_runs(base, _q(query, "baseline"), _q(query, "current"))
+        return _ok(result) if result is not None else _err(HTTPStatus.NOT_FOUND, "unknown run")
+
+    run_dir = _run(state, _q(query, "run"))
+    if run_dir is None:
+        return _err(HTTPStatus.NOT_FOUND, "unknown run")
+    if path == "/api/findings":
+        return _ok({"findings": insights.enriched_findings(run_dir)})
+    if path == "/api/export":
+        fmt = _q(query, "format") or "csv"
+        if fmt not in exports.EXPORT_FORMATS:
+            return _err(HTTPStatus.BAD_REQUEST, "unknown_format")
+        body, content_type, filename = exports.build_export(
+            run_dir, fmt, include_poc=_q(query, "poc") != "0"
+        )
+        workspace.audit("export.downloaded", run=run_dir.name, format=fmt)
+        return _file(body, content_type, filename)
+    if path == "/api/report/pdf":
+        return _pdf_reply(run_dir, {"reportType": _q(query, "type") or None}, None, None)
+    return _err(HTTPStatus.NOT_FOUND, "unknown endpoint")
+
+
+def _pdf_reply(run_dir: Path, options: Any, baseline: Path | None, password: str | None) -> Reply:
+    from stryx.interface.viewer.report_pdf import build_report, normalize_options, report_title
+
+    opts = _report_options(options)
+    pdf, filename = build_report(run_dir, opts, baseline_dir=baseline, password=password or None)
+    normalized = normalize_options(opts)
+    title = report_title(read_run_summary(run_dir), normalized)
+    workspace.audit(
+        "report.generated",
+        run=run_dir.name,
+        report_type=normalized["report_type"],
+        title=title,
+        encrypted=bool(password) or None,
+    )
+    integrations.dispatch("report.generated", {"run": run_dir.name, "title": title})
+    return _file(pdf, "application/pdf", filename)
+
+
+def _finding(run_dir: Path, vuln_id: str) -> dict[str, Any] | None:
+    for finding in insights.enriched_findings(run_dir):
+        if finding["id"] == vuln_id:
+            return finding
+    return None
+
+
+def _clean_settings_patch(body: dict[str, Any]) -> dict[str, Any]:
+    from stryx.interface.scheduler import clean_schedule
+
+    patch = dict(body)
+    if isinstance(patch.get("webhooks"), list):
+        patch["webhooks"] = [
+            hook
+            for hook in (integrations.clean_webhook(h) for h in patch["webhooks"] if isinstance(h, dict))
+            if hook
+        ]
+    if isinstance(patch.get("schedules"), list):
+        patch["schedules"] = [
+            item
+            for item in (clean_schedule(s) for s in patch["schedules"] if isinstance(s, dict))
+            if item
+        ]
+    return patch
+
+
+def handle_post(path: str, body: dict[str, Any], state: Any) -> Reply:
+    if path == "/api/settings":
+        saved = workspace.save_settings(_clean_settings_patch(body))
+        workspace.audit("settings.updated", keys=sorted(body.keys()))
+        return _ok(saved)
+    if path == "/api/webhooks/test":
+        hook = integrations.clean_webhook(body.get("webhook") or {})
+        if hook is None:
+            return _err(HTTPStatus.BAD_REQUEST, "invalid_webhook")
+        ok, detail = integrations.deliver(
+            hook, "finding.pushed", {"run": "test", "finding": {"title": "Stryx webhook test",
+                                                                "severity": "low"}}
+        )
+        workspace.audit("webhook.tested", webhook=hook["name"], ok=ok, detail=detail)
+        return _ok({"ok": ok, "detail": detail})
+    if path == "/api/shares/revoke":
+        return _ok({"ok": workspace.revoke_share(str(body.get("token") or ""))})
+
+    run_dir = _run(state, body.get("run"))
+    if run_dir is None:
+        return _err(HTTPStatus.NOT_FOUND, "unknown run")
+    if path == "/api/report/pdf":
+        baseline = None
+        if body.get("baselineRun"):
+            baseline = _run(state, body.get("baselineRun"))
+            if baseline is None:
+                return _err(HTTPStatus.NOT_FOUND, "unknown baseline run")
+        password = str(body.get("password") or "")[:128]
+        return _pdf_reply(run_dir, body.get("options"), baseline, password)
+    if path == "/api/shares":
+        share = workspace.create_share(
+            run_dir.name, days=int(body.get("days") or 7), include_poc=bool(body.get("includePoc"))
+        )
+        return _ok(share)
+
+    vuln_id = str(body.get("id") or "")
+    finding = _finding(run_dir, vuln_id)
+    if finding is None:
+        return _err(HTTPStatus.NOT_FOUND, "unknown finding")
+    if path == "/api/triage":
+        patch = {k: body[k] for k in ("status", "assignee", "due_date", "tags", "note", "author")
+                 if k in body}
+        try:
+            workspace.update_triage(run_dir, vuln_id, patch)
+        except ValueError as exc:
+            return _err(HTTPStatus.BAD_REQUEST, str(exc))
+        updated = _finding(run_dir, vuln_id) or finding
+        if "status" in patch:
+            integrations.dispatch("finding.triaged", {"run": run_dir.name, "finding": updated})
+        return _ok(updated)
+    if path == "/api/findings/push":
+        hooks = [
+            integrations.clean_webhook(h)
+            for h in workspace.get_settings().get("webhooks") or []
+            if isinstance(h, dict) and h.get("id") == body.get("webhookId")
+        ]
+        hook = hooks[0] if hooks else None
+        if hook is None:
+            return _err(HTTPStatus.NOT_FOUND, "unknown webhook")
+        ok, detail = integrations.deliver(
+            hook, "finding.pushed", {"run": run_dir.name, "finding": finding}
+        )
+        workspace.audit("finding.pushed", run=run_dir.name, finding=vuln_id,
+                        webhook=hook["name"], ok=ok, detail=detail)
+        return _ok({"ok": ok, "detail": detail})
+    return _err(HTTPStatus.NOT_FOUND, "unknown endpoint")
+
+
+def handle_share(token: str, state: Any) -> Reply:
+    share = workspace.resolve_share(token.strip("/"))
+    run_dir = _run(state, share.get("run")) if share else None
+    if share is None or run_dir is None or not share.get("run"):
+        page = b"<!doctype html><title>Link expired</title><p>This share link is invalid or expired."
+        return Reply(HTTPStatus.NOT_FOUND, body=page, content_type="text/html; charset=utf-8")
+    findings = insights.enriched_findings(run_dir)
+    if not share.get("include_poc"):
+        for finding in findings:
+            finding.pop("poc_script_code", None)
+            finding.pop("evidence", None)
+    html = exports.render_html(read_run_summary(run_dir), findings)
+    workspace.audit("share.viewed", run=run_dir.name)
+    return Reply(HTTPStatus.OK, body=html.encode("utf-8"), content_type="text/html; charset=utf-8")
+
+
+__all__ = ["GET_ROUTES", "MAX_BODY", "POST_ROUTES", "Reply", "handle_get", "handle_post",
+           "handle_share"]

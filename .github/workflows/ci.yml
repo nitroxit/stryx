@@ -26,8 +26,8 @@ jobs:
       - run: uv lock --check
       - run: uv run --frozen ruff check .
       - run: uv run --frozen ruff format --check .
-      - run: uv run --frozen mypy strix/
-      - run: uv run --frozen bandit -r strix/ -c pyproject.toml
+      - run: uv run --frozen mypy stryx/
+      - run: uv run --frozen bandit -r stryx/ -c pyproject.toml
 
   pytest:
     name: pytest (${{ matrix.python-version }})
@@ -51,18 +51,18 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: strix/interface/tui
+        working-directory: stryx/interface/tui
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00  # v6.0.0
         with:
-          go-version-file: strix/interface/tui/go.mod
-          cache-dependency-path: strix/interface/tui/go.sum
+          go-version-file: stryx/interface/tui/go.mod
+          cache-dependency-path: stryx/interface/tui/go.sum
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/strix-tui
+      - run: CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/stryx-tui
       - run: go test -race ./...
 
   viewer:
@@ -70,7 +70,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: strix/interface/viewer/frontend
+        working-directory: stryx/interface/viewer/frontend
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
@@ -79,11 +79,11 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: strix/interface/viewer/frontend/package-lock.json
+          cache-dependency-path: stryx/interface/viewer/frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       - name: Committed viewer bundle matches the build
-        run: git -C "$GITHUB_WORKSPACE" diff --exit-code --stat -- strix/interface/viewer/static && test -z "$(git -C "$GITHUB_WORKSPACE" status --porcelain -- strix/interface/viewer/static)"
+        run: git -C "$GITHUB_WORKSPACE" diff --exit-code --stat -- stryx/interface/viewer/static && test -z "$(git -C "$GITHUB_WORKSPACE" status --porcelain -- stryx/interface/viewer/static)"
 
   wheel:
     runs-on: ubuntu-latest
@@ -94,8 +94,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00  # v6.0.0
         with:
-          go-version-file: strix/interface/tui/go.mod
-          cache-dependency-path: strix/interface/tui/go.sum
+          go-version-file: stryx/interface/tui/go.mod
+          cache-dependency-path: stryx/interface/tui/go.sum
       - uses: ./.github/actions/setup-python-env
       - run: uv build --wheel
       - name: Wheel ships the TUI sidecar and the viewer bundle
@@ -104,18 +104,18 @@ jobs:
           import glob, zipfile
           (wheel,) = glob.glob("dist/*.whl")
           names = zipfile.ZipFile(wheel).namelist()
-          assert "strix/bin/strix-tui" in names, names
-          assert "strix/interface/viewer/static/index.html" in names, names
-          assert not any(name.startswith("strix/interface/viewer/frontend/") for name in names)
-          assert not any(name.startswith("strix/interface/tui/cmd/") for name in names)
+          assert "stryx/bin/stryx-tui" in names, names
+          assert "stryx/interface/viewer/static/index.html" in names, names
+          assert not any(name.startswith("stryx/interface/viewer/frontend/") for name in names)
+          assert not any(name.startswith("stryx/interface/tui/cmd/") for name in names)
           PY
       - name: Install into a clean environment and run the CLI
         env:
           UV_EXCLUDE_NEWER: 5 days
         run: |
-          uv venv --python 3.12 /tmp/strix-smoke
-          uv pip install --python /tmp/strix-smoke/bin/python dist/*.whl
-          /tmp/strix-smoke/bin/strix --version
-          /tmp/strix-smoke/bin/strix --help >/dev/null
+          uv venv --python 3.12 /tmp/stryx-smoke
+          uv pip install --python /tmp/stryx-smoke/bin/python dist/*.whl
+          /tmp/stryx-smoke/bin/stryx --version
+          /tmp/stryx-smoke/bin/stryx --help >/dev/null
       - name: Vertex AI and Bedrock dependencies install with the wheel
-        run: /tmp/strix-smoke/bin/python -c "import google.auth.transport.requests, boto3"
+        run: /tmp/stryx-smoke/bin/python -c "import google.auth.transport.requests, boto3"
