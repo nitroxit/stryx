@@ -147,7 +147,8 @@ def test_launcher_starts_and_stops(base: Path, popen: list[FakeProcess]) -> None
     refs = retests.select_references(base, [{"run": "r1", "ids": ["v1"]}])
     job = launcher.start(base, target="https://a.example", kind="retest", references=refs)
     command = popen[0].command
-    assert command[:4] == [sys.executable, "-m", "stryx.interface.main", "-n"]
+    entry = "from stryx.interface.main import main; main()"
+    assert command[:4] == [sys.executable, "-c", entry, "-n"]
     assert command[command.index("--run-name") + 1] == job["run"]
     assert command[command.index("--scan-mode") + 1] == "quick"
     instruction = Path(command[command.index("--instruction-file") + 1])

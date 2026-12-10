@@ -93,8 +93,8 @@ def start(
     retests.write_plan(run_dir, plan)
     command = [
         sys.executable,
-        "-m",
-        "stryx.interface.main",
+        "-c",
+        "from stryx.interface.main import main; main()",
         "-n",
         "-t",
         target,

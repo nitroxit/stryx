@@ -142,6 +142,7 @@ export default function App() {
           fetchVulnerabilities(summary.runId, activeRun).catch(() => [] as Vulnerability[]),
         ]);
         if (cancelled) return;
+        setError(null);
         setRun((prev) => ({
           summary,
           raw,
@@ -163,6 +164,7 @@ export default function App() {
         const full = await fetchAll(activeRun);
         if (cancelled) return;
         setRun(full);
+        setError(null);
         if (full.finished) {
           finishedRef.current = true;
         } else {

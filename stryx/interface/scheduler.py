@@ -70,8 +70,8 @@ def launch(schedule: dict[str, Any]) -> int:
     """Run one scheduled scan to completion and fire the scan.completed webhook."""
     command = [
         sys.executable,
-        "-m",
-        "stryx.interface.main",
+        "-c",
+        "from stryx.interface.main import main; main()",
         "-n",
         "-t",
         schedule["target"],
