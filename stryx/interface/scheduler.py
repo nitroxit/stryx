@@ -164,7 +164,11 @@ def run_report(argv: list[str]) -> int:
     parser.add_argument("--baseline", help="Earlier run to compare against (retest reports).")
     parser.add_argument(
         "--baselines", nargs="+", metavar="RUN",
-        help="Up to 5 earlier runs for a condensed report (default: latest earlier runs).",
+        help="Up to 5 earlier runs to compare a condensed report against (implies --compare).",
+    )
+    parser.add_argument(
+        "--compare", action="store_true",
+        help="Compare a condensed report with earlier scans (default: the latest earlier runs).",
     )
     parser.add_argument(
         "--ai-match", action="store_true",
@@ -182,6 +186,7 @@ def run_report(argv: list[str]) -> int:
         **(workspace.get_settings().get("branding") or {}),
         "assetNames": workspace.get_settings().get("assetNames") or {},
         "reportType": args.type,
+        "compareHistory": bool(args.compare or args.baselines),
     }
     for key, value in (("title", args.title), ("clientName", args.client),
                        ("providerName", args.provider)):

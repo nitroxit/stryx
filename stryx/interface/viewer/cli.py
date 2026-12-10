@@ -28,17 +28,25 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def run_view(argv: list[str]) -> None:
+def run_web(argv: list[str]) -> None:
+    """`stryx --web`: the web UI opened on the scan launcher; works with no runs yet."""
+    run_view(argv, web=True)
+
+
+def run_view(argv: list[str], *, web: bool = False) -> None:
     parser = argparse.ArgumentParser(
-        prog="stryx view",
-        description="Open a local web view of a Stryx run (live or finished).",
+        prog="stryx --web" if web else "stryx view",
+        description="Open the Stryx web UI to start scans and retests."
+        if web
+        else "Open a local web view of a Stryx run (live or finished).",
     )
-    parser.add_argument(
-        "run",
-        nargs="?",
-        default=None,
-        help=f"Run name under ./{RUNS_DIR_NAME} (defaults to the most recent run).",
-    )
+    if not web:
+        parser.add_argument(
+            "run",
+            nargs="?",
+            default=None,
+            help=f"Run name under ./{RUNS_DIR_NAME} (defaults to the most recent run).",
+        )
     parser.add_argument(
         "--port",
         type=int,
@@ -66,13 +74,19 @@ def run_view(argv: list[str]) -> None:
         )
         raise SystemExit(1)
 
-    run_dir = _resolve_run_dir(args.run, console)
+    if web:
+        base = runs_base_dir()
+        base.mkdir(parents=True, exist_ok=True)
+        run_dir = latest_run_dir() or base / "_web"
+    else:
+        run_dir = _resolve_run_dir(args.run, console)
 
     httpd, url, token = serve(
         run_dir,
         host=args.host,
         port=args.port,
         open_browser=not args.no_open,
+        web=web,
     )
     # The tokened URL is what authorizes the browser (steering, report sending,
     # history). Print it rather than the bare URL so the operator -- and only
@@ -87,9 +101,11 @@ def run_view(argv: list[str]) -> None:
 
     posthog.viewer_opened(source="cli", live=live)
 
-    state_label = _state_label(summary)
     console.print()
-    console.print(f"Serving [bold white]{run_name}[/] ({state_label}) at:")
+    if web:
+        console.print(f"Stryx web UI for [bold white]./{RUNS_DIR_NAME}[/] at:")
+    else:
+        console.print(f"Serving [bold white]{run_name}[/] ({_state_label(summary)}) at:")
     # Print the URL alone on its own line with soft_wrap so Rich never inserts a
     # wrap into the (long, tokened) link -- that keeps it selectable/copyable.
     console.print(f"  [#60a5fa]{open_url}[/]", soft_wrap=True)
@@ -155,4 +171,4 @@ def _fail_no_run(console: Console, *, requested: str | None) -> NoReturn:
     raise SystemExit(1)
 
 
-__all__ = ["run_view"]
+__all__ = ["run_view", "run_web"]

@@ -8,8 +8,8 @@ Four report types share one design system:
 - ``retest``      technical report plus a fixed / persisting / new comparison
   against an earlier run of the same scope.
 - ``attestation`` a signed letter of attestation with a summary table.
-- ``condensed``   only the pages for earlier findings, what was fixed and what
-  remains, followed across up to five earlier runs (optionally AI-matched).
+- ``condensed``   only the pages for the findings, what was fixed and what
+  remains; optionally followed across up to five earlier runs (AI-matchable).
 
 Every visible label is configurable (report title, client, provider, asset
 friendly names, authors, logo, accent color, classification). Rendering uses
@@ -184,6 +184,7 @@ def normalize_options(raw: dict[str, Any] | None) -> dict[str, Any]:
         if isinstance(raw.get("statuses"), dict)
         else {},
         "sla": raw.get("sla") if isinstance(raw.get("sla"), dict) else {},
+        "compare_history": raw.get("compareHistory") is True,
     }
 
 
@@ -1240,47 +1241,62 @@ def _retest(b: _Builder, findings: list[dict[str, Any]], baseline: list[dict[str
                           [24 * mm, _CONTENT_W - 106 * mm, 52 * mm, 30 * mm]))
 
 
+_TRACK_LABELS = {
+    "persisting": "Persisting",
+    "regressed": "Re-opened",
+    "unverified": "Not retested",
+    "fixed": "Remediated",
+    "new": "New",
+}
+_CELL_MARKS = {"found": "x", "fixed": "ok", "unchecked": "-"}
+
+
 def _condensed(b: _Builder, data: dict[str, Any]) -> None:
     s = b.styles
     tracks = [t for t in data["tracks"] if t["was_previous"]]
     fixed = [t for t in tracks if t["status"] == "fixed"]
     remaining = [t for t in tracks if t["status"] != "fixed"]
     summary = data["summary"]
-    labels = [f"R{i + 1}" for i in range(len(data["order"]))]
+    labels = [f"S{i + 1}" for i in range(len(data["order"]))]
     green = colors.HexColor("#16a34a")
 
     def title(t: dict[str, Any]) -> Paragraph:
         return Paragraph(_esc(t.get("title") or "Untitled"), s["cell"])
 
-    def marks(t: dict[str, Any]) -> list[str]:
-        return ["x" if seen else "-" for seen in t["presence"]]
-
     b.section("Previous Findings")
     b.add(
         _kpi_row(s, [
             ("Previously found", str(summary["previous"]), "Seen in earlier scans", _SEVERITY_COLORS["medium"]),
-            ("Fixed", str(summary["fixed"]), f"{summary['closure_rate']}% closure", green),
-            ("Remaining", str(summary["remaining"]), "Still in the latest scan", _SEVERITY_COLORS["high"]),
+            ("Fixed", str(summary["fixed"]), f"{summary['closure_rate']}% verified closure", green),
+            ("Remaining", str(summary["remaining"]),
+             f"{summary['unverified']} not retested yet", _SEVERITY_COLORS["high"]),
         ]),
         Spacer(1, 10),
     )
     runs = [
-        [label, _esc(r["run"]), _fmt_date(r["start_time"]), str(r["total"])]
+        [label, _esc(r["run"]), "Retest" if r.get("kind") == "retest" else "Scan",
+         _fmt_date(r["start_time"]), str(r["total"])]
         for label, r in zip(labels, data["runs"], strict=True)
     ]
-    b.add(_data_table(s, ["", "Scan", "Date", "Findings"], runs,
-                      [12 * mm, _CONTENT_W - 62 * mm, 30 * mm, 20 * mm]), Spacer(1, 10))
+    b.add(_data_table(s, ["", "Scan", "Type", "Date", "Findings"], runs,
+                      [12 * mm, _CONTENT_W - 80 * mm, 18 * mm, 30 * mm, 20 * mm]), Spacer(1, 10))
     if not tracks:
         b.add(Paragraph("No findings were reported in the earlier scans.", s["body"]))
     else:
-        mark_w = 7 * mm
+        mark_w = 8 * mm
         rows = [
-            [_badge(s, t["severity"]), title(t), *marks(t), t["status"].title()] for t in tracks
+            [_badge(s, t["severity"]), title(t), *[_CELL_MARKS[c] for c in t["cells"]],
+             _TRACK_LABELS[t["status"]]]
+            for t in tracks
         ]
         b.add(_data_table(
             s, ["Severity", "Finding", *labels, "Now"], rows,
-            [24 * mm, _CONTENT_W - 24 * mm - 22 * mm - mark_w * len(labels), *[mark_w] * len(labels), 22 * mm],
+            [24 * mm, _CONTENT_W - 24 * mm - 26 * mm - mark_w * len(labels), *[mark_w] * len(labels), 26 * mm],
         ))
+        b.add(Spacer(1, 4), Paragraph(
+            "x = found, ok = retested and no longer reproducible, - = not retested in that scan. "
+            "A finding is only marked remediated after a scan explicitly retested it.",
+            s["meta_inline"]))
     ai = data["ai"]
     if ai["requested"]:
         note = f"Matches validated by AI ({ai['ai_matches']} linked, {ai['ai_rejections']} rejected"
@@ -1290,21 +1306,69 @@ def _condensed(b: _Builder, data: dict[str, Any]) -> None:
 
     b.section("Fixed")
     if fixed:
-        rows = [[_badge(s, t["severity"]), title(t), t["first_seen"], t["last_seen"], "Remediated"]
+        rows = [[_badge(s, t["severity"]), title(t), t["first_seen"], t.get("fixed_in") or "-", "Remediated"]
                 for t in fixed]
-        b.add(_data_table(s, ["Severity", "Finding", "First seen", "Last seen", "Status"], rows,
-                          [24 * mm, _CONTENT_W - 100 * mm, 28 * mm, 28 * mm, 20 * mm]))
+        b.add(_data_table(s, ["Severity", "Finding", "First seen", "Verified in", "Status"], rows,
+                          [24 * mm, _CONTENT_W - 102 * mm, 28 * mm, 28 * mm, 22 * mm]))
     else:
-        b.add(Paragraph("None of the earlier findings has been fixed yet.", s["body"]))
+        b.add(Paragraph("None of the earlier findings has been verified as fixed yet.", s["body"]))
 
     b.section("Remaining")
     if remaining:
         rows = [[_badge(s, t["severity"]), title(t), t["first_seen"], str(t["times_seen"]),
-                 "Re-opened" if t["status"] == "regressed" else "Persisting"] for t in remaining]
+                 _TRACK_LABELS[t["status"]]] for t in remaining]
         b.add(_data_table(s, ["Severity", "Finding", "First seen", "Seen", "Status"], rows,
                           [24 * mm, _CONTENT_W - 96 * mm, 28 * mm, 14 * mm, 30 * mm]))
     else:
-        b.add(Paragraph("Every earlier finding has been fixed.", s["body"]))
+        b.add(Paragraph("Every earlier finding has been verified as fixed.", s["body"]))
+
+
+def _condensed_single(b: _Builder, findings: list[dict[str, Any]]) -> None:
+    s = b.styles
+    fixed = [f for f in findings if f["triage"].get("status") == "fixed"]
+    accepted = [f for f in findings if f["triage"].get("status") in {"ignored", "accepted_risk"}]
+    remaining = [f for f in findings if f["triage"].get("status") not in _RESOLVED]
+
+    def title(f: dict[str, Any]) -> Paragraph:
+        return Paragraph(_esc(f.get("title") or "Untitled"), s["cell"])
+
+    b.section("Findings")
+    b.add(
+        _kpi_row(s, [
+            ("Findings", str(len(findings)), "Reported in this scan", _SEVERITY_COLORS["medium"]),
+            ("Fixed", str(len(fixed)), "Marked fixed in triage", colors.HexColor("#16a34a")),
+            ("Remaining", str(len(remaining)), "Still open", _SEVERITY_COLORS["high"]),
+        ]),
+        Spacer(1, 10),
+    )
+    if findings:
+        rows = [[_badge(s, f["severity"]), title(f), f["asset"],
+                 _STATUS_LABELS.get(f["triage"].get("status"), "Open")] for f in findings]
+        b.add(_data_table(s, ["Severity", "Finding", "Asset", "Status"], rows,
+                          [24 * mm, _CONTENT_W - 106 * mm, 52 * mm, 30 * mm]))
+    else:
+        b.add(Paragraph("No findings were reported in this scan.", s["body"]))
+
+    b.section("Fixed")
+    if fixed:
+        rows = [[_badge(s, f["severity"]), title(f), f["asset"]] for f in fixed]
+        b.add(_data_table(s, ["Severity", "Finding", "Asset"], rows,
+                          [24 * mm, _CONTENT_W - 76 * mm, 52 * mm]))
+    else:
+        b.add(Paragraph("No findings have been marked fixed.", s["body"]))
+    if accepted:
+        b.add(Spacer(1, 8), Paragraph(
+            "Also closed without a fix: " + ", ".join(
+                f"{_esc(f.get('title') or 'Untitled')} ({_STATUS_LABELS[f['triage']['status']]})" for f in accepted),
+            s["meta_inline"]))
+
+    b.section("Remaining")
+    if remaining:
+        rows = [[_badge(s, f["severity"]), title(f), f["asset"]] for f in remaining]
+        b.add(_data_table(s, ["Severity", "Finding", "Asset"], rows,
+                          [24 * mm, _CONTENT_W - 76 * mm, 52 * mm]))
+    else:
+        b.add(Paragraph("No open findings remain.", s["body"]))
 
 
 def _compliance(b: _Builder, findings: list[dict[str, Any]]) -> None:
@@ -1420,14 +1484,20 @@ def report_filename(record: dict[str, Any], opts: dict[str, Any], run_name: str)
     return f"stryx-report-{slug}{suffix}.pdf"
 
 
-def _condensed_data(run_dir: Path, baseline_dirs: list[Path] | None, ai_match: bool) -> dict[str, Any]:
+def _condensed_data(
+    run_dir: Path, baseline_dirs: list[Path] | None, ai_match: bool, auto: bool
+) -> dict[str, Any] | None:
     from stryx.interface.viewer import history
 
     base = run_dir.parent
-    names = [d.name for d in baseline_dirs or []] or history.previous_runs(base, run_dir.name)
+    names = [d.name for d in baseline_dirs or []]
+    if not names and auto:
+        names = history.previous_runs(base, run_dir.name)
+        if not names:
+            msg = "no earlier runs of this target were found to compare against"
+            raise history.HistoryError(msg)
     if not names:
-        msg = "no earlier runs of this target were found to compare against"
-        raise history.HistoryError(msg)
+        return None
     return history.compare_history(base, run_dir.name, names, ai=ai_match)
 
 
@@ -1443,8 +1513,9 @@ def generate_report_pdf(
 
     ``options`` is the raw report-builder payload (see ``normalize_options``).
     ``baseline_dir`` is an earlier run used by the ``retest`` report type.
-    ``baseline_dirs`` (at most five) and ``ai_match`` drive the ``condensed`` type;
-    without baselines it uses the most recent earlier runs of the same target.
+    ``baseline_dirs`` (at most five) and ``ai_match`` drive the ``condensed`` type.
+    Without baselines it is a standalone report of this run, unless the
+    ``compareHistory`` option asks for the latest earlier runs of the target.
     """
     opts = normalize_options(options)
     record = read_run_summary(run_dir)
@@ -1510,7 +1581,11 @@ def generate_report_pdf(
         return buffer.getvalue()
 
     if report_type == "condensed":
-        _condensed(b, _condensed_data(run_dir, baseline_dirs, ai_match))
+        data = _condensed_data(run_dir, baseline_dirs, ai_match, opts["compare_history"])
+        if data is None:
+            _condensed_single(b, findings)
+        else:
+            _condensed(b, data)
         doc.build(b.story, canvasmaker=_canvas_class(opts, title))
         return buffer.getvalue()
 

@@ -37,6 +37,7 @@ import { TrustToast } from "@/components/TrustToast";
 import Dashboard from "@/views/Dashboard";
 import ReportBuilder from "@/views/ReportBuilder";
 import { AssetsView, AuditView, CompareView, SearchView } from "@/views/RunViews";
+import { FollowUpView, NewScanView } from "@/views/ScanViews";
 import { IntegrationsView, SchedulesView, SettingsView } from "@/views/ConfigViews";
 
 export type View =
@@ -52,7 +53,9 @@ export type View =
   | "integrations"
   | "schedules"
   | "audit"
-  | "settings";
+  | "settings"
+  | "scan"
+  | "followup";
 
 const WORKSPACE_VIEWS: View[] = [
   "history",
@@ -65,6 +68,8 @@ const WORKSPACE_VIEWS: View[] = [
   "schedules",
   "audit",
   "settings",
+  "scan",
+  "followup",
 ];
 
 const TRUST_BANNER =
@@ -96,7 +101,13 @@ export default function App() {
     void refreshRuns();
     // Capabilities never change over a session, so fetch once on mount.
     fetchCapabilities()
-      .then((caps) => setCanSteer(caps.can_steer))
+      .then((caps) => {
+        setCanSteer(caps.can_steer);
+        if (caps.web || !caps.has_run) {
+          initialViewAppliedRef.current = true;
+          setView("scan");
+        }
+      })
       .catch(() => {
         /* absence of steering is the safe default */
       });
@@ -301,7 +312,11 @@ export default function App() {
             key={`${activeRun ?? "launched"}:${view}:${selectedId ?? ""}`}
             className="animate-page-in space-y-6"
           >
-          {view === "reports" ? (
+          {view === "scan" ? (
+            <NewScanView onOpenRun={(name) => { void refreshRuns(); selectRun(name); setView("overview"); }} />
+          ) : view === "followup" ? (
+            <FollowUpView onOpenRun={(name) => { void refreshRuns(); selectRun(name); setView("overview"); }} />
+          ) : view === "reports" ? (
             <ReportBuilder activeRun={activeRun} runs={runs} />
           ) : view === "dashboard" ? (
             <Dashboard />

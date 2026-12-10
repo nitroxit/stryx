@@ -128,7 +128,56 @@ export interface CompareResult {
   persisting: CompareRow[];
 }
 
-export type TrackStatus = "new" | "persisting" | "regressed" | "fixed";
+export type TrackStatus = "new" | "persisting" | "regressed" | "unverified" | "fixed";
+export type CellState = "found" | "fixed" | "unchecked";
+
+export interface RetestReference {
+  label: string;
+  run: string;
+  id: string;
+  title: string;
+  severity: Sev;
+  endpoint: string;
+}
+
+export type RetestOutcome = "reproduced" | "not_reproduced" | "inconclusive" | "pending";
+
+export interface ScanJob {
+  id: string;
+  run: string;
+  kind: "scan" | "retest";
+  target: string;
+  scan_mode: string;
+  references: number;
+  started: string;
+  state: string;
+  exit_code: number | null;
+}
+
+export interface FollowUpHost {
+  target: string;
+  name: string;
+  runs: number;
+  last_scan: string | null;
+}
+
+export interface FollowUpScan {
+  run: string;
+  kind: "scan" | "retest";
+  start_time: string | null;
+  status: string | null;
+  finished: boolean;
+  findings: { id: string; title: string; severity: Sev; endpoint: string; triage: string }[];
+  outcomes: (Pick<RetestReference, "label" | "run" | "id" | "title" | "severity"> & { outcome: RetestOutcome; reason: string })[];
+}
+
+export interface ScanRequest {
+  target: string;
+  scanMode: string;
+  instruction: string;
+  retestPrevious: boolean;
+  includeRetests: boolean;
+}
 
 export interface HistoryTrack {
   track: number;
@@ -137,6 +186,8 @@ export interface HistoryTrack {
   endpoint: string | null;
   asset: string | null;
   presence: boolean[];
+  cells: CellState[];
+  fixed_in: string | null;
   severities: (Sev | null)[];
   first_seen: string;
   last_seen: string;
@@ -149,10 +200,10 @@ export interface HistoryTrack {
 export interface HistoryResult {
   current: string;
   order: string[];
-  runs: { run: string; start_time: string | null; total: number; counts: Record<string, number>; risk: number }[];
+  runs: { run: string; kind: "scan" | "retest"; start_time: string | null; total: number; counts: Record<string, number>; risk: number }[];
   tracks: HistoryTrack[];
   ai: { requested: boolean; calls: number; cached: number; ai_matches: number; ai_rejections: number; fallbacks: number; errors: string[] };
-  summary: { previous: number; fixed: number; remaining: number; regressed: number; new: number; closure_rate: number };
+  summary: { previous: number; fixed: number; remaining: number; regressed: number; unverified: number; new: number; closure_rate: number };
 }
 
 export interface AssetRow {
@@ -192,6 +243,7 @@ export interface AuditEntry {
 }
 
 export interface ReportOptions {
+  compareHistory?: boolean;
   reportType: string;
   title: string;
   subtitle: string;
@@ -282,6 +334,19 @@ export const api = {
     request<{ suggested: string[]; max: number }>("/api/history" + qs({ current })).then((r) => r.suggested),
   history: (current: string, baselines: string[], ai: boolean) =>
     request<HistoryResult>("/api/history" + qs({ current, baselines: baselines.join(","), ai: ai ? "1" : "0" })),
+  scanJobs: () => request<{ jobs: ScanJob[] }>("/api/scans/jobs").then((r) => r.jobs),
+  scanLog: (run: string) => request<{ log: string }>("/api/scans/log" + qs({ run })).then((r) => r.log),
+  scanReferences: (target: string, includeRetests: boolean) =>
+    request<{ references: RetestReference[] }>(
+      "/api/scans/references" + qs({ target, includeRetests: includeRetests ? "1" : "0" })
+    ).then((r) => r.references),
+  startScan: (req: ScanRequest) => post<ScanJob>("/api/scans/start", req),
+  stopScan: (id: string) => post<{ ok: boolean }>("/api/scans/stop", { id }),
+  startRetest: (target: string, selections: { run: string; ids: string[] }[], scanMode: string, instruction: string) =>
+    post<ScanJob>("/api/retests/start", { target, selections, scanMode, instruction }),
+  followUpHosts: () => request<{ hosts: FollowUpHost[] }>("/api/followup").then((r) => r.hosts),
+  followUpScans: (target: string) =>
+    request<{ scans: FollowUpScan[] }>("/api/followup" + qs({ target })).then((r) => r.scans),
   assets: () => request<{ assets: AssetRow[] }>("/api/assets").then((r) => r.assets),
   search: (q: string) => request<{ results: SearchHit[] }>("/api/search" + qs({ q })).then((r) => r.results),
   audit: () => request<{ entries: AuditEntry[] }>("/api/audit").then((r) => r.entries),

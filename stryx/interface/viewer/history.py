@@ -6,6 +6,10 @@ issue seen over time): identical fingerprints link immediately, similar
 findings are either accepted by a similarity threshold or, with ``ai=True``,
 judged by the configured LLM (the same judge Stryx uses to de-duplicate
 reports). Judgements are cached so a re-run does not spend tokens again.
+
+A finding missing from a later scan is *not* treated as remediated: it is
+``unverified`` until a scan with a retest plan (see ``retests``) re-tested it
+and found it no longer reproducible.
 """
 
 from __future__ import annotations
@@ -295,7 +299,10 @@ def compare_history(
         dirs[name] = run_dir
     order = [*sorted(names, key=lambda n: _run_time(dirs[n])), current]
 
+    from stryx.interface.viewer.retests import outcomes, run_kind
+
     settings = workspace.get_settings()
+    checks = {run: outcomes(dirs[run]) for run in order}
     matcher = _Matcher(ai, judge)
     tracks: list[_Track] = []
     run_rows: list[dict[str, Any]] = []
@@ -308,6 +315,7 @@ def compare_history(
         run_rows.append(
             {
                 "run": run,
+                "kind": run_kind(dirs[run]),
                 "start_time": read_run_summary(dirs[run]).get("start_time"),
                 "total": len(findings),
                 "counts": counts,
@@ -338,15 +346,41 @@ def compare_history(
             claimed.add(track.id)
             track.add(run, finding, link)
     matcher.finish()
-    return _assemble(order, current, run_rows, tracks, matcher.stats)
+    return _assemble(order, current, run_rows, tracks, matcher.stats, checks)
 
 
-def _status(presence: list[bool]) -> str:
-    if presence[-1] and not any(presence[:-1]):
-        return "new"
-    if presence[-1]:
-        return "persisting" if presence[-2] else "regressed"
-    return "fixed"
+def _cells(track: _Track, order: list[str], checks: dict[str, list[dict[str, Any]]]) -> list[str]:
+    """Per run: ``found``, ``fixed`` (re-tested, not reproducible) or ``unchecked``."""
+    prints = {m["fingerprint"] for m in track.members.values()}
+    ids = {(r, m["id"]) for r, m in track.members.items()}
+    cells = []
+    for run in order:
+        if run in track.members:
+            cells.append("found")
+            continue
+        state = "unchecked"
+        for ref in checks.get(run, []):
+            if (ref.get("run"), ref.get("id")) in ids or ref.get("fingerprint") in prints:
+                if ref["outcome"] == "not_reproduced":
+                    state = "fixed"
+                elif ref["outcome"] == "reproduced":
+                    state = "found"
+                break
+        cells.append(state)
+    return cells
+
+
+def _status(cells: list[str]) -> str:
+    """Track status in the current run; only a re-test can mark a finding fixed."""
+    checked = [c for c in cells[:-1] if c != "unchecked"]
+    last = checked[-1] if checked else None
+    if cells[-1] == "found":
+        if "found" not in cells[:-1]:
+            return "new"
+        return "persisting" if last == "found" else "regressed"
+    if cells[-1] == "fixed" or last == "fixed":
+        return "fixed"
+    return "unverified"
 
 
 def _assemble(
@@ -355,15 +389,24 @@ def _assemble(
     run_rows: list[dict[str, Any]],
     tracks: list[_Track],
     ai_stats: dict[str, Any],
+    checks: dict[str, list[dict[str, Any]]],
 ) -> dict[str, Any]:
     out: list[dict[str, Any]] = []
     for track in tracks:
-        presence = [run in track.members for run in order]
+        cells = _cells(track, order, checks)
+        presence = [c == "found" for c in cells]
+        status = _status(cells)
+        last_found = max(i for i, c in enumerate(cells) if c == "found") if any(presence) else -1
+        fixed_in = next(
+            (order[i] for i in range(last_found + 1, len(order)) if cells[i] == "fixed"), None
+        )
         row = _slim(track.last)
         row.update(
             {
                 "track": track.id,
                 "presence": presence,
+                "cells": cells,
+                "fixed_in": fixed_in if status == "fixed" else None,
                 "severities": [
                     track.members[r]["severity"] if r in track.members else None for r in order
                 ],
@@ -371,7 +414,7 @@ def _assemble(
                 "first_seen": next(r for r in order if r in track.members),
                 "last_seen": next(r for r in reversed(order) if r in track.members),
                 "times_seen": sum(presence),
-                "status": _status(presence),
+                "status": status,
                 "was_previous": any(presence[:-1]),
                 "matches": [link for link in track.links if link["method"] != "new"],
             }
@@ -392,6 +435,7 @@ def _assemble(
             "fixed": len(fixed),
             "remaining": len(previous) - len(fixed),
             "regressed": sum(1 for r in out if r["status"] == "regressed"),
+            "unverified": sum(1 for r in out if r["status"] == "unverified"),
             "new": sum(1 for r in out if r["status"] == "new"),
             "closure_rate": round(100 * len(fixed) / len(previous)) if previous else 100,
         },

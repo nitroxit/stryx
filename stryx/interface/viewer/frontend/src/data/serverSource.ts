@@ -189,6 +189,7 @@ export interface RunListEntry {
   end_time: string | null;
   finished: boolean;
   severity_counts: RunSeverityCounts;
+  kind?: "scan" | "retest";
 }
 
 export interface RunsPayload {
@@ -228,6 +229,8 @@ export async function fetchRuns(): Promise<RunsPayload> {
 
 export interface Capabilities {
   can_steer: boolean;
+  web: boolean;
+  has_run: boolean;
 }
 
 export type SteerResult = { ok: true } | { ok: false; error: string };
@@ -235,7 +238,7 @@ export type SteerResult = { ok: true } | { ok: false; error: string };
 /** GET /api/capabilities. can_steer is true only inside a live in-TUI scan. */
 export async function fetchCapabilities(): Promise<Capabilities> {
   const obj = (await getJson("/api/capabilities")) as Partial<Capabilities>;
-  return { can_steer: obj?.can_steer === true };
+  return { can_steer: obj?.can_steer === true, web: obj?.web === true, has_run: obj?.has_run !== false };
 }
 
 /** POST /api/agents/steer. Sends a steering instruction to a running agent. */

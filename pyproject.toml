@@ -237,6 +237,7 @@ ignore = [
 # Report/workspace modules are dense layout and dispatch code.
 "stryx/interface/viewer/report_pdf.py" = ["E501","PLR0915","PLC0415","PERF401","ISC004","RUF001","RUF059","ARG001","F841"]
 "stryx/interface/viewer/routes.py" = ["E501","PLR0911","PLR0912","PLC0415"]
+"stryx/interface/viewer/launcher.py" = ["S603"]
 "stryx/interface/viewer/*.py" = ["ARG001","ISC004","PERF401","PLR0911","PLR0912","PLR0915","E501","PLC0415","C901"]
 # Hatchling loads the build hook by path, not as an importable package.
 "scripts/tui_sidecar_hook.py" = ["INP001"]

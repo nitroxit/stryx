@@ -96,7 +96,7 @@ Artifacts land in `stryx_runs/<run-name>/`:
 
 ## Reports, recurring scans, and the web UI
 
-- `stryx report <run> --type technical|executive|retest|attestation|condensed --title "..." --client "..." --provider "..." --out report.pdf` builds a branded PDF (add `--baseline <earlier-run>` for retest; `--type condensed` shows only old / fixed / remaining findings across up to 5 earlier runs via `--baselines`, with `--ai-match` for LLM-validated matching; `--password` to encrypt).
+- `stryx report <run> --type technical|executive|retest|attestation|condensed --title "..." --client "..." --provider "..." --out report.pdf` builds a branded PDF (add `--baseline <earlier-run>` for retest; `--type condensed` is a short findings / fixed / remaining summary, compared with up to 5 earlier runs only with `--compare` or `--baselines`, and `--ai-match` for LLM-validated matching; only retest-verified fixes count as remediated; `--password` to encrypt).
 - `stryx schedule add|list|remove|run` manages recurring scans.
 - `stryx view` opens a local web UI with triage, analytics, run comparison, exports, share links, and webhooks.
 

@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 from stryx.core.paths import run_record_path
 from stryx.interface.viewer import routes
+from stryx.interface.viewer.retests import run_kind
 from stryx.interface.viewer.transcript import (
     build_run_state,
     primary_target,
@@ -75,6 +76,7 @@ def run_list_entry(run_dir: Path) -> dict[str, Any]:
         "end_time": record.get("end_time"),
         "finished": bool(record.get("finished")),
         "severity_counts": severity_counts(read_vulnerabilities(run_dir)),
+        "kind": run_kind(run_dir),
     }
 
 
@@ -122,8 +124,10 @@ class _ViewerState:
         steer_handler: Callable[[str, str], bool] | None = None,
         approval_state: Callable[[], dict[str, Any]] | None = None,
         approval_decide: Callable[[str, bool], bool] | None = None,
+        web: bool = False,
     ) -> None:
         self.run_dir = run_dir
+        self.web = web
         self.assets_dir = assets_dir
         # The stryx_runs directory that holds the launched run; used to
         # enumerate and resolve other runs for the history list.
@@ -232,7 +236,14 @@ def _make_handler(state: _ViewerState) -> type[BaseHTTPRequestHandler]:
             if path == "/api/capabilities":
                 # Steering is only possible when the viewer shares a live scan's
                 # coordinator + event loop (the TUI launcher wires a handler).
-                self._send_json(HTTPStatus.OK, {"can_steer": state.steer_handler is not None})
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "can_steer": state.steer_handler is not None,
+                        "web": state.web,
+                        "has_run": run_record_path(state.run_dir).is_file(),
+                    },
+                )
                 return
 
             # All remaining GET endpoints expose run metadata or scan output.
@@ -456,6 +467,7 @@ def serve(
     steer_handler: Callable[[str, str], bool] | None = None,
     approval_state: Callable[[], dict[str, Any]] | None = None,
     approval_decide: Callable[[str, bool], bool] | None = None,
+    web: bool = False,
 ) -> tuple[ThreadingHTTPServer, str, str]:
     """Start the viewer server on a background thread; return (server, url, token).
 
@@ -477,6 +489,7 @@ def serve(
         steer_handler=steer_handler,
         approval_state=approval_state,
         approval_decide=approval_decide,
+        web=web,
     )
     handler = _make_handler(state)
 

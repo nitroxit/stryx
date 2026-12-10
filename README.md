@@ -126,6 +126,16 @@ Everything below lives in the local web viewer (`stryx view`) and in the CLI. Da
 | **Asset inventory** across all runs | Assets |
 | **Global search** over every finding in every run | Search |
 | **Scheduled scans** - recurring scans with webhook notification | Schedules, `stryx schedule` |
+| **Start scans from the browser** - target, mode, instructions and a "retest previous findings" toggle | New scan, `stryx --web` |
+| **Follow-up retests** - pick a host, expand its earlier scans, select findings (per scan, or all of a scan) and launch a strict retest run | Follow-up retests, `stryx --web` |
+
+### Start scans and retests from the browser
+
+```bash
+stryx --web
+```
+
+`stryx --web` opens the web UI on the **New scan** page. Enter a target, choose the scan mode, and leave **Retest previous findings** on to have the scan re-check the open findings from earlier runs of that target as well as look for new ones (tick **Include results of earlier retests** to add retest outcomes as references). **Follow-up retests** lists your hosts: expand a host to see its earlier scans, tick individual findings or **All in this scan** for each scan you want, and start a retest. Retest runs only re-validate the selected findings, are labelled as retests, and record an outcome per finding (fixed, still vulnerable, could not test). Only those verified outcomes mark a finding as remediated in comparisons and condensed reports. Scans started from the browser use the same `STRYX_LLM` / `LLM_API_KEY` environment as the CLI and are written to `./stryx_runs` (you can also name a CLI run with `--run-name`).
 
 ### Generate a PDF report
 
@@ -141,7 +151,7 @@ stryx report my-run --password "s3cret"       # encrypted PDF
 
 Report types: `technical`, `executive`, `retest`, `attestation`, `condensed`.
 
-`condensed` exports only the pages for earlier findings, what was fixed and what remains. It follows findings across up to five earlier scans of the same target (`--baselines RUN [RUN ...]`; the latest earlier runs by default). Add `--ai-match` to have your configured LLM validate whether a finding was seen before, instead of relying on fingerprints and similarity alone; judgements are cached in `~/.stryx/workspace/match_cache.json`. The same comparison (with a timeline grid) is on the Compare page of `stryx view`.
+`condensed` exports a short findings / fixed / remaining summary. On its own it covers just the chosen run (fixed means triaged as fixed). Add `--compare` to follow findings across up to five earlier scans of the same target (the latest earlier runs by default, or pick them with `--baselines RUN [RUN ...]`, which implies `--compare`). A finding is only counted as remediated when a retest verified the fix; a finding that a later scan simply did not report is shown as "not retested", never as fixed. Add `--ai-match` to have your configured LLM validate whether a finding was seen before, instead of relying on fingerprints and similarity alone; judgements are cached in `~/.stryx/workspace/match_cache.json`. The same comparison (with a timeline grid) is on the Compare page of `stryx view`.
 
 ### Schedule recurring scans
 

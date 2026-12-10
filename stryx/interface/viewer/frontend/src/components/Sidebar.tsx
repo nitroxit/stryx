@@ -7,7 +7,9 @@ import {
   FileText,
   GitCompare,
   History,
+  Play,
   Plug,
+  RotateCcw,
   ScrollText,
   Search,
   ServerCog,
@@ -176,6 +178,9 @@ export default function Sidebar({
         {/* Navigation */}
         <nav className="relative min-w-[160px] flex-1 overflow-y-auto overflow-x-clip scrollbar-thin pb-10 pt-2">
           <div className="relative flex flex-col gap-px px-2">
+            <NavItem icon={<Play className="h-4 w-4" />} label="New scan" active={view === "scan"} onClick={() => onSelectView("scan")} />
+            <NavItem icon={<RotateCcw className="h-4 w-4" />} label="Follow-up retests" active={view === "followup"} onClick={() => onSelectView("followup")} />
+            <hr className="mx-0 my-1 h-px w-full border-0 bg-[rgba(255,255,255,0.08)]" />
             <NavItem
               icon={<ProjectsIcon />}
               label="Pentest Overview"

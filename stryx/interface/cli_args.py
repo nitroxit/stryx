@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 from typing import cast
 
 from stryx.config import apply_config_override
 from stryx.config.settings import DEFAULT_MAX_TURNS
-from stryx.core.paths import RUNS_DIR_NAME, run_dir_for, runtime_state_dir
+from stryx.core.paths import RUNS_DIR_NAME, run_dir_for, run_record_path, runtime_state_dir
 from stryx.interface.scan_setup import attach_workspace_mount, build_targets_info
 from stryx.interface.update_check import self_update
 from stryx.interface.utils import (
@@ -108,8 +109,12 @@ Examples:
 
 Reports and recurring scans:
   stryx report my-run --type executive --client "Acme Corp"
+  stryx report my-run --type condensed --compare
   stryx schedule add https://app.com --interval weekly
   stryx schedule run
+
+Web UI (start scans and follow-up retests from the browser):
+  stryx --web
         """,
     )
 
@@ -317,6 +322,14 @@ Reports and recurring scans:
     )
 
     parser.add_argument(
+        "--run-name",
+        dest="requested_run_name",
+        metavar="NAME",
+        help="Name for a fresh run's directory under ./stryx_runs/ "
+        "(letters, digits, '.', '_', '-'). Defaults to a generated name.",
+    )
+
+    parser.add_argument(
         "-r",
         "--resume",
         type=str,
@@ -340,6 +353,14 @@ Reports and recurring scans:
     args.local_sources = []
     args.diff_scope = {"active": False}
     args.run_name = None
+
+    if args.requested_run_name is not None:
+        if args.resume is not None:
+            parser.error("Cannot combine --run-name with --resume.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", args.requested_run_name):
+            parser.error("--run-name may only contain letters, digits, '.', '_' and '-'.")
+        if run_record_path(run_dir_for(args.requested_run_name)).is_file():
+            parser.error(f"--run-name {args.requested_run_name}: that run already exists.")
 
     if args.config:
         apply_config_override(validate_config_file(args.config))

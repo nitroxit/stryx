@@ -65,6 +65,7 @@ Additional commands:
   stryx schedule ...       Manage and run recurring scans
   stryx auth ...           Manage model-subscription sign-in
   stryx view [RUN]         View a completed or running scan
+  stryx --web              Open the web UI to start scans and retests
   stryx completions SHELL  Generate zsh, bash, or fish tab completion
 """
 
@@ -434,6 +435,12 @@ def main() -> None:
 
     # `stryx view [<run>]` is a viewer-only subcommand, dispatched before the
     # scan argument parser (which requires a target) and before any scan setup.
+    if len(sys.argv) > 1 and sys.argv[1] == "--web":
+        from stryx.interface.viewer.cli import run_web
+
+        run_web(sys.argv[2:])
+        return
+
     if len(sys.argv) > 1 and sys.argv[1] == "view":
         from stryx.interface.viewer.cli import run_view
 

@@ -13,7 +13,15 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from stryx.core.paths import run_record_path
-from stryx.interface.viewer import exports, history, insights, integrations, workspace
+from stryx.interface.viewer import (
+    exports,
+    history,
+    insights,
+    integrations,
+    launcher,
+    retests,
+    workspace,
+)
 from stryx.interface.viewer.transcript import read_run_summary
 
 
@@ -30,6 +38,10 @@ GET_ROUTES = frozenset(
         "/api/analytics",
         "/api/compare",
         "/api/history",
+        "/api/scans/jobs",
+        "/api/scans/log",
+        "/api/scans/references",
+        "/api/followup",
         "/api/assets",
         "/api/search",
         "/api/audit",
@@ -49,6 +61,9 @@ POST_ROUTES = frozenset(
         "/api/findings/push",
         "/api/shares",
         "/api/shares/revoke",
+        "/api/scans/start",
+        "/api/scans/stop",
+        "/api/retests/start",
     }
 )
 
@@ -130,6 +145,19 @@ def handle_get(path: str, query: dict[str, list[str]], state: Any) -> Reply:
 
     if path == "/api/history":
         return _history_reply(query, base)
+    if path == "/api/scans/jobs":
+        return _ok({"jobs": launcher.jobs(base)})
+    if path == "/api/scans/log":
+        return _ok({"log": launcher.read_log(base, _q(query, "run"))})
+    if path == "/api/scans/references":
+        target = _q(query, "target")
+        include = _q(query, "includeRetests") != "0"
+        return _ok({"references": retests.open_references(base, target, include) if target else []})
+    if path == "/api/followup":
+        target = _q(query, "target")
+        if not target:
+            return _ok({"hosts": retests.hosts(base)})
+        return _ok({"target": target, "scans": retests.host_scans(base, target)})
 
     run_dir = _run(state, _q(query, "run"))
     if run_dir is None:
@@ -164,6 +192,42 @@ def _history_reply(query: dict[str, list[str]], base: Path) -> Reply:
     if ai:
         workspace.audit("history.ai_compared", run=current, baselines=names, calls=result["ai"]["calls"])
     return _ok(result)
+
+
+def _launch_reply(path: str, body: dict[str, Any], state: Any) -> Reply:
+    base = state.base_dir
+    if path == "/api/scans/stop":
+        return _ok({"ok": launcher.stop(str(body.get("id") or ""))})
+    try:
+        if path == "/api/retests/start":
+            refs = retests.select_references(base, body.get("selections"))
+            job = launcher.start(
+                base,
+                target=body.get("target"),
+                kind="retest",
+                scan_mode=body.get("scanMode"),
+                instruction=body.get("instruction"),
+                references=refs,
+            )
+        else:
+            include = body.get("includeRetests", True) is not False
+            refs = []
+            if body.get("retestPrevious"):
+                refs = retests.open_references(base, str(body.get("target") or "").strip(), include)
+            job = launcher.start(
+                base,
+                target=body.get("target"),
+                kind="scan",
+                scan_mode=body.get("scanMode"),
+                instruction=body.get("instruction"),
+                references=refs,
+                include_retests=include,
+            )
+    except ValueError as exc:
+        return _err(HTTPStatus.BAD_REQUEST, str(exc))
+    except OSError as exc:
+        return _err(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not start the scan: {exc}")
+    return _ok(job)
 
 
 def _pdf_reply(
@@ -241,6 +305,8 @@ def handle_post(path: str, body: dict[str, Any], state: Any) -> Reply:
         return _ok({"ok": ok, "detail": detail})
     if path == "/api/shares/revoke":
         return _ok({"ok": workspace.revoke_share(str(body.get("token") or ""))})
+    if path in ("/api/scans/start", "/api/retests/start", "/api/scans/stop"):
+        return _launch_reply(path, body, state)
 
     run_dir = _run(state, body.get("run"))
     if run_dir is None:

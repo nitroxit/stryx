@@ -35,6 +35,7 @@ export default function ReportBuilder({ activeRun, runs }: { activeRun: string |
   const [baseline, setBaseline] = useState("");
   const [baselines, setBaselines] = useState<string[]>([]);
   const [aiMatch, setAiMatch] = useState(false);
+  const [compareHistory, setCompareHistory] = useState(false);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -92,11 +93,13 @@ export default function ReportBuilder({ activeRun, runs }: { activeRun: string |
     }
   };
 
+  const condensedCompare = opts?.reportType === "condensed" && compareHistory;
+
   const generate = async () => {
     setBusy(true);
     setMessage(null);
     try {
-      const name = await api.pdf(runParam, opts, opts.reportType === "retest" ? baseline || null : null, password, opts.reportType === "condensed" ? baselines : [], opts.reportType === "condensed" && aiMatch);
+      const name = await api.pdf(runParam, { ...opts, compareHistory: condensedCompare }, opts.reportType === "retest" ? baseline || null : null, password, condensedCompare ? baselines : [], condensedCompare && aiMatch);
       finishWith("ok", `Downloaded ${name}.`);
     } catch (e) {
       finishWith("error", `Could not generate the PDF (${(e as Error).message}).`);
@@ -142,9 +145,21 @@ export default function ReportBuilder({ activeRun, runs }: { activeRun: string |
           ))}
         </div>
         {opts.reportType === "condensed" && (
-          <div className="space-y-2">
-            <BaselinePicker runs={runs} current={run || activeRun || ""} value={baselines} onChange={setBaselines} ai={aiMatch} onAi={setAiMatch} />
-            <p className="text-xs text-[#666]">Leave all unchecked to use the latest earlier scans of the same target.</p>
+          <div className="space-y-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-[#ccc]">
+              <input type="checkbox" checked={compareHistory} onChange={(e) => setCompareHistory(e.target.checked)} />
+              Compare with earlier scans
+            </label>
+            {compareHistory ? (
+              <>
+                <BaselinePicker runs={runs} current={run || activeRun || ""} value={baselines} onChange={setBaselines} ai={aiMatch} onAi={setAiMatch} />
+                <p className="text-xs text-[#666]">
+                  Leave all unchecked to use the latest earlier scans of the same target. A finding is only listed as fixed once a scan or retest re-tested it.
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-[#666]">Exports this scan only: its findings, those marked fixed in triage, and what remains open.</p>
+            )}
           </div>
         )}
         {opts.reportType === "retest" && <RunSelect runs={runs} value={baseline} onChange={setBaseline} label="Baseline run to compare against" />}

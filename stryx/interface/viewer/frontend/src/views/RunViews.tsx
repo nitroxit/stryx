@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
-import { api, type CompareRow, type HistoryResult, type TrackStatus } from "@/data/workspaceApi";
+import { api, type CellState, type CompareRow, type HistoryResult, type TrackStatus } from "@/data/workspaceApi";
 import type { RunsPayload } from "@/data/serverSource";
 import { btnGhost, btnPrimary, card, Empty, inputCls, Loading, Notice, PageHeader, SevPill, Field, useAsync } from "./ui";
 
@@ -78,20 +78,35 @@ const STATUS_TONE: Record<TrackStatus, string> = {
   new: "#f87171",
   persisting: "#fbbf24",
   regressed: "#fb923c",
+  unverified: "#a3a3a3",
   fixed: "#34d399",
+};
+
+const STATUS_LABEL: Record<TrackStatus, string> = {
+  new: "new",
+  persisting: "persisting",
+  regressed: "re-opened",
+  unverified: "not retested",
+  fixed: "remediated",
+};
+
+const CELL_MARK: Record<CellState, [string, string, string]> = {
+  found: ["●", STATUS_TONE.persisting, "Found"],
+  fixed: ["✓", STATUS_TONE.fixed, "Verified fixed by a retest"],
+  unchecked: ["·", "#333", "Not reported or not checked"],
 };
 
 function HistoryGrid({ data }: { data: HistoryResult }) {
   const { summary: s, ai } = data;
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-5">
-        {([["Previously found", s.previous, "#fff"], ["Fixed", s.fixed, STATUS_TONE.fixed], ["Remaining", s.remaining, STATUS_TONE.persisting], ["Regressed", s.regressed, STATUS_TONE.regressed], ["New", s.new, STATUS_TONE.new]] as const).map(([label, n, tone]) => (
+      <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-6">
+        {([["Previously found", s.previous, "#fff"], ["Verified fixed", s.fixed, STATUS_TONE.fixed], ["Remaining", s.remaining, STATUS_TONE.persisting], ["Not retested", s.unverified, STATUS_TONE.unverified], ["Re-opened", s.regressed, STATUS_TONE.regressed], ["New", s.new, STATUS_TONE.new]] as const).map(([label, n, tone]) => (
           <div key={label} className={card}><p className="text-3xl font-semibold" style={{ color: tone }}>{n}</p><p className="text-xs text-[#888]">{label}</p></div>
         ))}
       </div>
       <p className="text-sm text-[#888]">
-        Closure rate {s.closure_rate}%.
+        Closure rate {s.closure_rate}%. Findings are only marked remediated when a retest verified the fix; a finding a later scan simply did not report stays "not retested".
         {ai.requested && ` AI judged ${ai.calls} new, reused ${ai.cached} cached: ${ai.ai_matches} linked, ${ai.ai_rejections} rejected.`}
       </p>
       {ai.fallbacks > 0 && (
@@ -104,7 +119,10 @@ function HistoryGrid({ data }: { data: HistoryResult }) {
           <thead>
             <tr className="text-xs text-[#888]">
               <th className="pb-2 pr-3">Finding</th>
-              {data.order.map((r) => <th key={r} className="px-2 pb-2 text-center" title={r}>{r.length > 12 ? `${r.slice(0, 11)}…` : r}</th>)}
+              {data.order.map((r) => {
+                const kind = data.runs.find((x) => x.run === r)?.kind;
+                return <th key={r} className="px-2 pb-2 text-center" title={r}>{r.length > 12 ? `${r.slice(0, 11)}…` : r}{kind === "retest" && <span className="ml-1 rounded bg-[#1f2937] px-1 text-[10px] text-sky-300">retest</span>}</th>;
+              })}
               <th className="pb-2 pl-3">Status</th>
             </tr>
           </thead>
@@ -114,13 +132,13 @@ function HistoryGrid({ data }: { data: HistoryResult }) {
                 <td className="max-w-xs py-2 pr-3">
                   <div className="flex items-center gap-2"><SevPill severity={t.severity} /><span className="truncate text-white" title={t.title}>{t.title}</span></div>
                 </td>
-                {t.presence.map((seen, i) => (
-                  <td key={data.order[i]} className="px-2 text-center" title={t.matches.find((m) => m.run === data.order[i])?.reason || undefined}>
-                    <span style={{ color: seen ? STATUS_TONE.persisting : "#333" }}>{seen ? "●" : "·"}</span>
+                {t.cells.map((cell, i) => (
+                  <td key={data.order[i]} className="px-2 text-center" title={t.matches.find((m) => m.run === data.order[i])?.reason || CELL_MARK[cell][2]}>
+                    <span style={{ color: CELL_MARK[cell][1] }}>{CELL_MARK[cell][0]}</span>
                     {t.matches.some((m) => m.run === data.order[i] && m.method === "ai") && <span className="ml-0.5 text-[10px] text-emerald-400">AI</span>}
                   </td>
                 ))}
-                <td className="pl-3 text-xs font-medium" style={{ color: STATUS_TONE[t.status] }}>{t.status}</td>
+                <td className="pl-3 text-xs font-medium" style={{ color: STATUS_TONE[t.status] }}>{STATUS_LABEL[t.status]}{t.fixed_in ? ` (${t.fixed_in})` : ""}</td>
               </tr>
             ))}
           </tbody>
