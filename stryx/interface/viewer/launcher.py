@@ -153,7 +153,7 @@ def _with_state(job: dict[str, Any], base_dir: Path) -> dict[str, Any]:
 def jobs(base_dir: Path) -> list[dict[str, Any]]:
     with _lock:
         saved = _load_jobs()
-    return [_with_state(j, base_dir) for j in reversed(saved)]
+    return [_with_state(j, base_dir) for j in reversed(saved) if (base_dir / j["run"]).is_dir()]
 
 
 def stop(job_id: str) -> bool:

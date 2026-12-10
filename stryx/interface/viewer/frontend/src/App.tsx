@@ -39,11 +39,14 @@ import ReportBuilder from "@/views/ReportBuilder";
 import { AssetsView, AuditView, CompareView, SearchView } from "@/views/RunViews";
 import { FollowUpView, NewScanView } from "@/views/ScanViews";
 import { IntegrationsView, SchedulesView, SettingsView } from "@/views/ConfigViews";
+import ScanAssets from "@/views/ScanAssets";
+import type { RunAction } from "@/data/workspaceApi";
 
 export type View =
   | "overview"
   | "issues"
   | "agents"
+  | "scan-assets"
   | "history"
   | "reports"
   | "dashboard"
@@ -80,6 +83,7 @@ const POLL_MS = 500;
 
 export default function App() {
   const [activeRun, setActiveRun] = useState<string | null>(null);
+  const [runRevision, setRunRevision] = useState(0);
   const [run, setRun] = useState<LoadedRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -134,7 +138,10 @@ export default function App() {
         if (finished && !finishedRef.current) {
           finishedRef.current = true;
           const full = await fetchAll(activeRun);
-          if (!cancelled) setRun(full);
+          if (!cancelled) {
+            setRun(full);
+            setError(null);
+          }
           return; // stop polling
         }
         const [transcript, vulnerabilities] = await Promise.all([
@@ -163,6 +170,10 @@ export default function App() {
       try {
         const full = await fetchAll(activeRun);
         if (cancelled) return;
+        if (!full.summary.runName && !full.summary.runId && !full.summary.status) {
+          setError("Open a scan from Past runs to view its results.");
+          return;
+        }
         setRun(full);
         setError(null);
         if (full.finished) {
@@ -181,7 +192,7 @@ export default function App() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [activeRun]);
+  }, [activeRun, runRevision]);
 
   const counts = useMemo(
     () => (run ? severityCounts(run.vulnerabilities) : null),
@@ -244,12 +255,24 @@ export default function App() {
 
   const selectRun = useCallback((name: string) => {
     setActiveRun(name);
+    setRunRevision((value) => value + 1);
     setSelectedId(null);
     setRun(null);
     setError(null);
     // Reset the guard so the per-run default applies to the newly selected run.
     initialViewAppliedRef.current = false;
   }, []);
+
+  const onHistoryChanged = (name: string, action: RunAction) => {
+    void refreshRuns();
+    if ((action === "trash" && activeRun === name) || (action !== "delete" && activeRun === null)) {
+      setActiveRun(null);
+      setRun(null);
+      setError(null);
+      setSelectedId(null);
+      setRunRevision((value) => value + 1);
+    }
+  };
 
   const openHistory = useCallback(() => {
     void refreshRuns();
@@ -286,16 +309,17 @@ export default function App() {
               <img src="./logo.png" alt="Stryx" className="w-10 h-8 object-cover" />
               <div className="text-base text-white font-medium tracking-tight">Stryx</div>
             </div>
-            {run && <LiveIndicator finished={run.finished} />}
+            {run && <LiveIndicator finished={run.finished} status={run.summary.status} />}
             <div className="ml-auto flex items-center gap-3">
               {runs && runs.runs.length > 0 && (
                 <RunSwitcher
                   runs={runs}
                   activeRun={activeRun}
                   launchedName={runTitle(run?.summary.targets[0] ?? null, run?.summary.runName ?? run?.summary.runId ?? "Current run")}
-                  onSelect={selectRun}
+                  onSelect={(name) => { selectRun(name); setView("overview"); }}
                 />
               )}
+              <button className="text-sm text-[#aaa] hover:text-white lg:hidden" onClick={openHistory}>History</button>
             </div>
           </div>
         </div>
@@ -311,7 +335,7 @@ export default function App() {
           {/* Keyed wrapper: re-mounts on every view / finding / run change so the
               page-in transition replays. */}
           <div
-            key={`${activeRun ?? "launched"}:${view}:${selectedId ?? ""}`}
+            key={view === "history" ? "history" : `${activeRun ?? "launched"}:${view}:${selectedId ?? ""}`}
             className="animate-page-in space-y-6"
           >
           {view === "scan" ? (
@@ -348,7 +372,8 @@ export default function App() {
                 <History className="w-5 h-5 text-[#888]" aria-hidden="true" />
                 <h1 className="text-2xl font-semibold text-white">Past runs</h1>
               </div>
-              <PastRunsView runs={runs} activeRun={activeRun} onSelectRun={selectRun} />
+              <PastRunsView runs={runs} activeRun={activeRun}
+                onSelectRun={(name) => { selectRun(name); setView("overview"); }} onChanged={onHistoryChanged} />
             </div>
           ) : !run && !error ? (
             <div className="rounded-xl border border-[#222] bg-[rgba(255,255,255,0.02)] p-10 text-center">
@@ -368,6 +393,9 @@ export default function App() {
                 <TabButton active={view === "issues"} onClick={() => userSetView("issues")}>
                   Issues{run.vulnerabilities.length > 0 ? ` (${run.vulnerabilities.length})` : ""}
                 </TabButton>
+                <TabButton active={view === "scan-assets"} onClick={() => userSetView("scan-assets")}>
+                  Assets
+                </TabButton>
                 {agentCount > 0 && (
                   <TabButton active={view === "agents"} onClick={() => userSetView("agents")}>
                     Agents ({agentCount})
@@ -375,7 +403,9 @@ export default function App() {
                 )}
               </div>
 
-              {view === "overview" ? (
+              {view === "scan-assets" ? (
+                <ScanAssets run={activeRun} />
+              ) : view === "overview" ? (
                 <OverviewTab
                   summary={run.summary}
                   counts={counts}
@@ -472,12 +502,12 @@ function RunSwitcher({
   );
 }
 
-function LiveIndicator({ finished }: { finished: boolean }) {
+function LiveIndicator({ finished, status }: { finished: boolean; status: string | null }) {
   if (finished) {
     return (
-      <span className="ml-3 inline-flex items-center gap-1.5 text-xs text-[#888]">
+      <span className="ml-3 inline-flex items-center gap-1.5 text-xs capitalize text-[#888]">
         <span className="w-1.5 h-1.5 rounded-full bg-[#555]" />
-        Complete
+        {status ?? "Finished"}
       </span>
     );
   }

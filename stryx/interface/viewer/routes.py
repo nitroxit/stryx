@@ -7,12 +7,12 @@ capability. Handlers return a ``Reply`` so the HTTP layer stays in one place.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from stryx.core.paths import run_record_path
 from stryx.interface.viewer import (
     exports,
     history,
@@ -20,6 +20,8 @@ from stryx.interface.viewer import (
     integrations,
     launcher,
     retests,
+    scan_assets,
+    scan_history,
     workspace,
 )
 from stryx.interface.viewer.transcript import read_run_summary
@@ -28,8 +30,11 @@ from stryx.interface.viewer.transcript import read_run_summary
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from stryx.interface.viewer.server import _ViewerState
+
 
 MAX_BODY = 4_000_000
+logger = logging.getLogger(__name__)
 
 GET_ROUTES = frozenset(
     {
@@ -43,6 +48,7 @@ GET_ROUTES = frozenset(
         "/api/scans/references",
         "/api/followup",
         "/api/assets",
+        "/api/run/assets",
         "/api/search",
         "/api/audit",
         "/api/shares",
@@ -64,6 +70,7 @@ POST_ROUTES = frozenset(
         "/api/scans/start",
         "/api/scans/stop",
         "/api/retests/start",
+        "/api/runs/manage",
     }
 )
 
@@ -95,15 +102,11 @@ def _q(query: dict[str, list[str]], key: str) -> str:
     return str(values[0] or "")
 
 
-def _run(state: Any, name: Any) -> Path | None:
+def _run(state: _ViewerState, name: Any) -> Path | None:
     """Resolve a run name to a run directory under the viewer's base dir."""
     if not name:
-        return state.run_dir
-    base = state.base_dir.resolve()
-    candidate = (base / str(name)).resolve()
-    if candidate.parent != base or not run_record_path(candidate).is_file():
-        return None
-    return candidate
+        return state.default_run
+    return scan_history.saved_run(state.base_dir, str(name))
 
 
 def _report_options(raw: Any) -> dict[str, Any]:
@@ -162,6 +165,8 @@ def handle_get(path: str, query: dict[str, list[str]], state: Any) -> Reply:
     run_dir = _run(state, _q(query, "run"))
     if run_dir is None:
         return _err(HTTPStatus.NOT_FOUND, "unknown run")
+    if path == "/api/run/assets":
+        return _ok(scan_assets.inventory(run_dir))
     if path == "/api/findings":
         return _ok({"findings": insights.enriched_findings(run_dir)})
     if path == "/api/export":
@@ -289,6 +294,21 @@ def _clean_settings_patch(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def handle_post(path: str, body: dict[str, Any], state: Any) -> Reply:
+    if path == "/api/runs/manage":
+        action, name = body.get("action"), body.get("run")
+        if not isinstance(name, str) or action not in ("trash", "restore", "delete"):
+            return _err(HTTPStatus.BAD_REQUEST, "Choose a scan and a valid action.")
+        try:
+            scan_history.manage_run(state.base_dir, name, action, live_run=state.live_run)
+        except FileNotFoundError:
+            return _err(HTTPStatus.NOT_FOUND, "Scan is no longer in this list.")
+        except ValueError as exc:
+            return _err(HTTPStatus.CONFLICT, str(exc))
+        except OSError:
+            logger.exception("Could not %s scan %r", action, name)
+            return _err(HTTPStatus.CONFLICT, "Could not update the scan directory. Check file access and retry.")
+        workspace.audit(f"scan.{action}", run=name)
+        return _ok({"ok": True})
     if path == "/api/settings":
         saved = workspace.save_settings(_clean_settings_patch(body))
         workspace.audit("settings.updated", keys=sorted(body.keys()))
@@ -347,7 +367,7 @@ def handle_post(path: str, body: dict[str, Any], state: Any) -> Reply:
     if finding is None:
         return _err(HTTPStatus.NOT_FOUND, "unknown finding")
     if path == "/api/triage":
-        patch = {k: body[k] for k in ("status", "assignee", "due_date", "tags", "note", "author")
+        patch: dict[str, Any] = {k: body[k] for k in ("status", "assignee", "due_date", "tags", "note", "author")
                  if k in body}
         try:
             workspace.update_triage(run_dir, vuln_id, patch)

@@ -37,13 +37,14 @@ The UI ships prebuilt with Stryx, so there is no extra install and no JavaScript
 - **Vulnerabilities** — each validated finding with its severity, details, and reproduction steps.
 - **Agent graph** — a live map of the multi-agent team, and what each agent is doing.
 - **Steering** — send instructions to a live scan to redirect the agents during the run. Steering works only in the dashboard the running scan opens. A standalone `stryx view` has no live scan to steer.
-- **History** — browse past runs on this machine and move between them. Verify your email address in the dashboard to unlock the other runs.
-- **Reports** — generate a shareable report and send it by email. Verify your email address first.
+- **Scan assets** — open a scan and select its Assets tab to inspect the hosts that returned HTTP responses in saved proxy evidence. Expand each host to see its services and endpoints. The JSON export includes the tree, HTTP methods and response codes. Scan targets and finding URLs without a recorded response appear separately. Older scans may have incomplete evidence.
+- **History** — search by name or target and filter by status. Use **Move to Trash** on a finished scan to take it out of history. Open **Trash** to restore the run or permanently delete its scan files. Trashed runs are stored under `./stryx_runs/.trash` until you restore or delete them.
+- **Reports** — generate and download reports from the viewer.
 
 ## Sharing The Link
 
 <Warning>
-  The token in the printed URL grants access to the run data, and to the steering of a live scan. Share it only with trusted users.
+  The token in the printed URL grants access to run data and scan management. It also enables steering in a viewer attached to a live scan.
 </Warning>
 
 To reach the viewer from another machine, start it with `--host 0.0.0.0` and replace `0.0.0.0` in the printed URL with a reachable IP address or hostname. Restrict the port with your firewall. A request without the token-derived session cannot read run data.

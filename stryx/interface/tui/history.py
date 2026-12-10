@@ -31,7 +31,7 @@ def load_session_history(run_dir: Path, agent_ids: Any) -> list[tuple[str, dict[
     conn: sqlite3.Connection | None = None
     try:
         conn = sqlite3.connect(
-            f"file:{agents_db}?mode=ro",
+            f"{agents_db.absolute().as_uri()}?mode=ro",
             uri=True,
             check_same_thread=False,
         )

@@ -194,6 +194,7 @@ export default function Sidebar({
               active={view === "issues"}
               onClick={() => onSelectView("issues")}
             />
+            <NavItem icon={<ServerCog className="h-4 w-4" />} label="Scan assets" active={view === "scan-assets"} onClick={() => onSelectView("scan-assets")} />
             {agentCount > 0 && (
               <NavItem
                 icon={<Bot className="h-4 w-4" />}
@@ -225,7 +226,7 @@ export default function Sidebar({
 
             <NavItem icon={<BarChart3 className="h-4 w-4" />} label="Dashboard" active={view === "dashboard"} onClick={() => onSelectView("dashboard")} />
             <NavItem icon={<GitCompare className="h-4 w-4" />} label="Compare runs" active={view === "compare"} onClick={() => onSelectView("compare")} />
-            <NavItem icon={<ServerCog className="h-4 w-4" />} label="Assets" active={view === "assets"} onClick={() => onSelectView("assets")} />
+            <NavItem icon={<ServerCog className="h-4 w-4" />} label="Workspace assets" active={view === "assets"} onClick={() => onSelectView("assets")} />
             <NavItem icon={<Search className="h-4 w-4" />} label="Search" active={view === "search"} onClick={() => onSelectView("search")} />
             <NavItem icon={<Plug className="h-4 w-4" />} label="Integrations" active={view === "integrations"} onClick={() => onSelectView("integrations")} />
             <NavItem icon={<CalendarClock className="h-4 w-4" />} label="Schedules" active={view === "schedules"} onClick={() => onSelectView("schedules")} />

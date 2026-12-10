@@ -1,5 +1,18 @@
 /** Typed client for the viewer's workspace endpoints (settings, triage, reports, analytics). */
 
+import type { RunsPayload } from "@/data/serverSource";
+
+export type RunAction = "trash" | "restore" | "delete";
+
+export interface ScanAssetInventory {
+  run: string;
+  hosts: {
+    host: string;
+    services: { origin: string; endpoints: { path: string; method: string; statuses: number[]; sources: string[] }[] }[];
+  }[];
+  reported_only: { url: string; source: string }[];
+}
+
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 export type Sev = (typeof SEVERITIES)[number];
 
@@ -321,6 +334,9 @@ async function download(path: string, init: RequestInit | undefined, fallback: s
 }
 
 export const api = {
+  trashedRuns: () => request<RunsPayload>("/api/runs/trash"),
+  manageRun: (run: string, action: RunAction) => post<{ ok: boolean }>("/api/runs/manage", { run, action }),
+  scanAssets: (run: string | null) => request<ScanAssetInventory>("/api/run/assets" + qs({ run })),
   settings: () => request<WorkspaceSettings>("/api/settings"),
   saveSettings: (patch: Partial<WorkspaceSettings>) => post<WorkspaceSettings>("/api/settings", patch),
   findings: (run?: string | null) =>

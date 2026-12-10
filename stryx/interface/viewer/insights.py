@@ -15,7 +15,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from stryx.core.paths import run_record_path
+from stryx.interface.viewer.scan_history import saved_run, saved_runs
 from stryx.interface.viewer.transcript import (
     primary_target,
     read_run_summary,
@@ -205,11 +205,7 @@ def open_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def run_dirs(base_dir: Path) -> list[Path]:
-    if not base_dir.is_dir():
-        return []
-    dirs = [c for c in base_dir.iterdir() if run_record_path(c).is_file()]
-    dirs.sort(key=lambda c: run_record_path(c).stat().st_mtime, reverse=True)
-    return dirs
+    return saved_runs(base_dir)
 
 
 def _parse_dt(raw: Any) -> datetime | None:
@@ -301,9 +297,9 @@ def analytics(base_dir: Path) -> dict[str, Any]:
 
 def compare_runs(base_dir: Path, baseline: str, current: str) -> dict[str, Any] | None:
     """Diff two runs by finding fingerprint: new, fixed (gone) and persisting."""
-    base = base_dir / baseline
-    cur = base_dir / current
-    if not run_record_path(base).is_file() or not run_record_path(cur).is_file():
+    base = saved_run(base_dir, baseline)
+    cur = saved_run(base_dir, current)
+    if base is None or cur is None:
         return None
     settings = get_settings()
     before = {f["fingerprint"]: f for f in enriched_findings(base, settings)}

@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from stryx.core.paths import latest_run_dir, runs_base_dir
 from stryx.interface.viewer.cli import _state_label, run_view
+from stryx.interface.viewer.scan_assets import inventory
 from stryx.interface.viewer.server import serve
 from stryx.interface.viewer.transcript import (
     build_run_state,
@@ -142,7 +143,7 @@ def test_build_run_state_from_agents_json(tmp_path: Path) -> None:
 
 
 def test_build_run_state_keeps_same_call_id_separate_per_agent(tmp_path: Path) -> None:
-    run_dir = _make_run(tmp_path, "tools", status="completed", end_time=None)
+    run_dir = _make_run(tmp_path / "path #1", "tools", status="completed", end_time=None)
     agents_db = run_dir / ".state" / "agents.db"
     rows = [
         (
@@ -320,6 +321,83 @@ def _bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("stryx.interface.viewer.server.bundle_dir", lambda: assets)
 
 
+def test_scan_trash_restore_and_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _bundle(tmp_path, monkeypatch)
+    monkeypatch.setattr("stryx.interface.viewer.workspace.WORKSPACE_DIR", tmp_path / "workspace")
+    run = _make_run(tmp_path, "archivable", status="failed", end_time="2026-01-01")
+    live = _make_run(tmp_path, "live", status="running", end_time=None)
+    httpd, url, token = serve(run, open_browser=False)
+    try:
+        cookie = _session_cookie(url, token)
+
+        def manage(name: str, action: str, *, authorized: bool = True) -> int:
+            headers = {"Content-Type": "application/json"}
+            if authorized:
+                headers["Cookie"] = cookie
+            req = urllib.request.Request(  # noqa: S310
+                f"{url}/api/runs/manage",
+                json.dumps({"run": name, "action": action}).encode(),
+                headers,
+            )
+            try:
+                with urllib.request.urlopen(req) as response:  # noqa: S310  # nosec B310
+                    return int(response.status)
+            except urllib.error.HTTPError as exc:
+                return int(exc.code)
+
+        assert _get_status(f"{url}/api/runs/trash") == 403
+        assert manage(run.name, "trash", authorized=False) == 403
+        assert manage(live.name, "trash") == 409
+        assert manage(run.name, "delete") == 404
+        assert manage(run.name, "trash") == 200
+        assert not run.exists()
+        assert _get_status(f"{url}/api/run?run={run.name}", cookie=cookie) == 404
+        _, _, body = _get(f"{url}/api/run", cookie=cookie)
+        assert json.loads(body)["run_name"] == live.name
+        _, _, body = _get(f"{url}/api/runs/trash", cookie=cookie)
+        assert [row["name"] for row in json.loads(body)["runs"]] == [run.name]
+        assert manage(run.name, "restore") == 200
+        assert (run / ".state" / "agents.json").is_file()
+        assert manage(run.name, "trash") == 200
+        assert manage(run.name, "delete") == 200
+        assert not (run.parent / ".trash" / run.name).exists()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_scan_assets_groups_saved_http_responses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _make_run(tmp_path, "assets", status="completed", end_time="2026-01-01")
+    (run / "vulnerabilities.json").write_text(
+        json.dumps([{"endpoint": "https://other.example.test/private?token=hidden"}]),
+        encoding="utf-8",
+    )
+    request = {"host": "example.test", "port": 8443, "is_tls": True, "path": "/", "method": "GET"}
+    entries = [
+        {"request": request, "response": {"status_code": 200}},
+        {"request": request, "response": {"status_code": 403}},
+        {"request": request, "response": {"status_code": 200}},
+        {"request": {**request, "host": "missing.example.test"}, "response": None},
+    ]
+    event = {"type": "tool", "data": {"tool_name": "list_requests", "result": {"entries": entries}}}
+    monkeypatch.setattr(
+        "stryx.interface.viewer.scan_assets.build_run_state", lambda _: {"events": [event]}
+    )
+
+    data = inventory(run)
+    assert [host["host"] for host in data["hosts"]] == ["example.test"]
+    service = data["hosts"][0]["services"][0]
+    assert service["origin"] == "https://example.test:8443"
+    assert service["endpoints"] == [
+        {"path": "/", "method": "GET", "statuses": [200, 403], "sources": ["Proxy capture"]}
+    ]
+    assert data["reported_only"] == [
+        {"url": "https://other.example.test/private", "source": "Finding"}
+    ]
+
+
 def test_capability_issued_only_for_tokened_bootstrap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -449,9 +527,7 @@ def test_steer_requires_session_cookie(tmp_path: Path, monkeypatch: pytest.Monke
         httpd.server_close()
 
 
-def test_runs_list_requires_session(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_runs_list_requires_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     launched = _make_run(tmp_path, "launched", status="completed", end_time="2026-01-01T00:00:00Z")
     _make_run(tmp_path, "other", status="completed", end_time="2026-01-01T00:00:00Z")
     _bundle(tmp_path, monkeypatch)

@@ -1,6 +1,9 @@
 import { ChevronRight } from "lucide-react";
+import { useState } from "react";
 import type { RunListEntry, RunsPayload, RunSeverityCounts } from "@/data/serverSource";
+import { api, type RunAction } from "@/data/workspaceApi";
 import { runTitle } from "@/lib/target-utils";
+import { btnGhost, Empty, inputCls, Loading, Notice, useAsync } from "@/views/ui";
 
 /** "Past runs" panel: every run on this machine; selecting one threads ?run=<name> through the data fetches. */
 
@@ -65,41 +68,81 @@ interface PastRunsViewProps {
   runs: RunsPayload | null;
   activeRun: string | null;
   onSelectRun: (name: string) => void;
+  onChanged: (name: string, action: RunAction) => void;
 }
 
 export default function PastRunsView({
   runs,
   activeRun,
   onSelectRun,
+  onChanged,
 }: PastRunsViewProps) {
-  if (!runs || runs.runs.length === 0) {
-    return (
-      <div className="rounded-xl border border-[#222] bg-[rgba(255,255,255,0.02)] p-8 text-center text-sm text-[#888]">
-        No past runs found on this machine yet.
-      </div>
-    );
-  }
+  const [inTrash, setInTrash] = useState(false);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const trash = useAsync(() => inTrash ? api.trashedRuns() : Promise.resolve(null), [inTrash]);
+  const list = inTrash ? trash.data : runs;
+  const rows = list?.runs ?? [];
+  const statuses = Array.from(new Set(rows.map((row) => row.status || "unknown"))).sort();
+  const search = query.trim().toLowerCase();
+  const visible = rows.filter((row) =>
+    (!status || (row.status || "unknown") === status) &&
+    [row.name, row.display_name, row.target].some((value) => value?.toLowerCase().includes(search)),
+  );
+
+  const manage = async (run: RunListEntry, action: RunAction) => {
+    if (action === "delete" && !window.confirm(`Permanently delete ${run.name} and all of its scan files?`)) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await api.manageRun(run.name, action);
+      onChanged(run.name, action);
+      if (inTrash) trash.reload();
+      const result = { trash: "moved to Trash", restore: "restored", delete: "permanently deleted" }[action];
+      setMessage({ kind: "ok", text: `${run.name} ${result}.` });
+    } catch (error) {
+      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not update the scan." });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-2">
-      {runs.runs.map((run: RunListEntry) => {
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={btnGhost} aria-pressed={!inTrash} disabled={busy} onClick={() => { setInTrash(false); setStatus(""); }}>History</button>
+        <button className={btnGhost} aria-pressed={inTrash} disabled={busy} onClick={() => { setInTrash(true); setStatus(""); }}>Trash</button>
+        <input className={`${inputCls} max-w-xs`} aria-label="Search scans" placeholder="Search by scan name or target" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <select className={`${inputCls} max-w-40`} aria-label="Scan status" value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="">All statuses</option>
+          {statuses.map((value) => <option key={value} value={value}>{value}</option>)}
+        </select>
+      </div>
+      {message && <div role="status"><Notice kind={message.kind}>{message.text}</Notice></div>}
+      {inTrash && trash.error && <Notice kind="error">{trash.error}</Notice>}
+      {!list && !(inTrash && trash.error) && <Loading />}
+      {list && !visible.length && <Empty>{list.locked ? "Open the authorized viewer link to see scans." : rows.length ? "No scans match these filters." : inTrash ? "Trash is empty." : "No past runs found."}</Empty>}
+      {visible.map((run) => {
         const active = run.name === activeRun;
         const date = formatTimeAgo(run.start_time) ?? formatTimeAgo(run.end_time);
-        const title = runTitle(run.target, run.name);
+        const title = runTitle(run.target, run.display_name || run.name);
+        const Label = inTrash ? "div" : "button";
         return (
-          <button
+          <div
             key={run.name}
-            onClick={() => onSelectRun(run.name)}
-            className={`animate-card-in group flex w-full cursor-pointer items-center gap-4 rounded-lg border px-4 py-3 text-left transition-colors ${
+            className={`animate-card-in group flex w-full flex-wrap items-center gap-2 rounded-lg border px-4 py-3 transition-colors ${
               active
                 ? "border-[#444] bg-[rgba(255,255,255,0.04)]"
                 : "border-[#222] bg-[rgba(255,255,255,0.02)] hover:border-[#444]"
             }`}
           >
+            <Label onClick={inTrash ? undefined : () => onSelectRun(run.name)} className={`flex min-w-0 flex-1 items-center gap-4 text-left ${inTrash ? "" : "cursor-pointer"}`}>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="truncate text-sm font-medium text-white">{title}</span>
-                {active && (
+                {active && !inTrash && (
                   <span className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-400" style={{ border: "1px solid rgba(16,185,129,0.3)" }}>
                     Active
                   </span>
@@ -111,11 +154,21 @@ export default function PastRunsView({
                 {date && <span>{date}</span>}
                 {date && run.status && <span className="text-[#333]">·</span>}
                 {run.status && <span className="capitalize">{run.status}</span>}
+                <span className="break-all">{run.name}</span>
               </div>
             </div>
             <SeverityChips counts={run.severity_counts} />
-            <ChevronRight className="h-4 w-4 flex-shrink-0 text-[#555] transition-colors group-hover:text-[#aaa]" aria-hidden="true" />
-          </button>
+            {!inTrash && <ChevronRight className="h-4 w-4 flex-shrink-0 text-[#555]" aria-hidden="true" />}
+            </Label>
+            {inTrash ? (
+              <div className="flex gap-2">
+                <button className={btnGhost} disabled={busy} onClick={() => void manage(run, "restore")}>Restore</button>
+                <button className={`${btnGhost} text-red-300`} disabled={busy} onClick={() => void manage(run, "delete")}>Delete permanently</button>
+              </div>
+            ) : run.finished && (
+              <button className={btnGhost} disabled={busy} onClick={() => void manage(run, "trash")}>Move to Trash</button>
+            )}
+          </div>
         );
       })}
     </div>

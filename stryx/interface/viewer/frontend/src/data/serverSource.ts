@@ -182,6 +182,7 @@ export interface RunSeverityCounts {
 
 export interface RunListEntry {
   name: string;
+  display_name?: string;
   target: string | null;
   scan_mode: string | null;
   status: string | null;

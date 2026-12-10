@@ -61,7 +61,9 @@ def read_run_summary(run_dir: Path) -> dict[str, Any]:
     if not isinstance(record, dict):
         record = {}
     status = record.get("status")
-    finished = status in _TERMINAL_STATUSES and bool(record.get("end_time"))
+    finished = (
+        isinstance(status, str) and status in _TERMINAL_STATUSES and bool(record.get("end_time"))
+    )
     return {**record, "finished": finished}
 
 
@@ -95,7 +97,7 @@ def read_report_markdown(run_dir: Path) -> str:
 def _load_json(path: Path, *, default: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return default
 
 

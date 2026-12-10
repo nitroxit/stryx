@@ -109,8 +109,9 @@ def run_view(argv: list[str], *, web: bool = False) -> None:
     # Print the URL alone on its own line with soft_wrap so Rich never inserts a
     # wrap into the (long, tokened) link -- that keeps it selectable/copyable.
     console.print(f"  [#60a5fa]{open_url}[/]", soft_wrap=True)
-    console.print("[dim]This link authorizes the browser; anyone you share it with can steer[/]")
-    console.print("[dim]a live scan and browse history. Press Ctrl-C to stop the viewer.[/]")
+    console.print(
+        "[dim]This link grants access to scan data and management. Press Ctrl-C to stop the viewer.[/]"
+    )
     console.print()
 
     try:

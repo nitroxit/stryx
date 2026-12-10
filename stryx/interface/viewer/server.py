@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 from stryx.core.paths import run_record_path
-from stryx.interface.viewer import routes
+from stryx.interface.viewer import routes, scan_history
 from stryx.interface.viewer.retests import run_kind
 from stryx.interface.viewer.transcript import (
     build_run_state,
@@ -55,20 +55,12 @@ def bundle_is_built() -> bool:
     return (bundle_dir() / "index.html").is_file()
 
 
-def _iter_run_dirs(base_dir: Path) -> list[Path]:
-    """Every run directory under ``base_dir``, newest first by record mtime."""
-    if not base_dir.is_dir():
-        return []
-    run_dirs = [child for child in base_dir.iterdir() if run_record_path(child).is_file()]
-    run_dirs.sort(key=lambda child: run_record_path(child).stat().st_mtime, reverse=True)
-    return run_dirs
-
-
 def run_list_entry(run_dir: Path) -> dict[str, Any]:
     """Compact summary of a single run for the history list."""
     record = read_run_summary(run_dir)
     return {
-        "name": record.get("run_name") or run_dir.name,
+        "name": run_dir.name,
+        "display_name": record.get("run_name") or run_dir.name,
         "target": primary_target(record),
         "scan_mode": record.get("scan_mode"),
         "status": record.get("status"),
@@ -86,7 +78,7 @@ def build_runs_payload(base_dir: Path, *, authorized: bool) -> dict[str, Any]:
     A caller without this process's session capability (e.g. someone who merely
     reaches an exposed ``--host`` port) sees the count but no run entries.
     """
-    run_dirs = _iter_run_dirs(base_dir)
+    run_dirs = scan_history.saved_runs(base_dir)
     count = len(run_dirs)
     if not authorized:
         return {"locked": True, "count": count, "runs": []}
@@ -101,12 +93,7 @@ def resolve_run_dir(base_dir: Path, run_param: str | None, default_run_dir: Path
     """
     if not run_param:
         return default_run_dir
-    base = base_dir.resolve()
-    candidate = (base / run_param).resolve()
-    # Only direct children of the runs base that actually hold a run record.
-    if candidate.parent != base or not run_record_path(candidate).is_file():
-        return None
-    return candidate
+    return scan_history.saved_run(base_dir.resolve(), run_param)
 
 
 # Prefix of the cookie carrying the per-process session capability. The bound
@@ -151,6 +138,18 @@ class _ViewerState:
         # after this state is constructed); see SESSION_COOKIE_PREFIX.
         self.cookie_name = SESSION_COOKIE_PREFIX
 
+    @property
+    def live_run(self) -> Path | None:
+        if self.steer_handler is not None or self.approval_state is not None:
+            return self.run_dir
+        return None
+
+    @property
+    def default_run(self) -> Path:
+        if self.live_run is not None or run_record_path(self.run_dir).is_file():
+            return self.run_dir
+        return next(iter(scan_history.saved_runs(self.base_dir)), self.run_dir)
+
 
 def _make_handler(state: _ViewerState) -> type[BaseHTTPRequestHandler]:
     class ViewerHandler(BaseHTTPRequestHandler):
@@ -194,6 +193,14 @@ def _make_handler(state: _ViewerState) -> type[BaseHTTPRequestHandler]:
                 elif path in routes.POST_ROUTES:
                     if not self._has_session():
                         self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
+                        return
+                    if (
+                        path == "/api/runs/manage"
+                        and self.headers.get_content_type() != "application/json"
+                    ):
+                        self._send_json(
+                            HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "JSON required"}
+                        )
                         return
                     self._send_reply(routes.handle_post(path, self._read_body(), state))
                 else:
@@ -241,7 +248,7 @@ def _make_handler(state: _ViewerState) -> type[BaseHTTPRequestHandler]:
                     {
                         "can_steer": state.steer_handler is not None,
                         "web": state.web,
-                        "has_run": run_record_path(state.run_dir).is_file(),
+                        "has_run": run_record_path(state.default_run).is_file(),
                     },
                 )
                 return
@@ -253,13 +260,23 @@ def _make_handler(state: _ViewerState) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
                 return
 
+            if path == "/api/runs/trash":
+                try:
+                    trash = scan_history.trash_dir(state.base_dir)
+                    payload = build_runs_payload(trash, authorized=True)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.OK, payload)
+                return
+
             if path in routes.GET_ROUTES:
                 self._send_reply(routes.handle_get(path, query, state))
                 return
 
             run_values = query.get("run")
             run_param = run_values[0] if run_values else None
-            run_dir = resolve_run_dir(state.base_dir, run_param, state.run_dir)
+            run_dir = resolve_run_dir(state.base_dir, run_param, state.default_run)
             if run_dir is None:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "unknown run"})
                 return
@@ -430,9 +447,7 @@ def _make_handler(state: _ViewerState) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             if reply.filename:
-                self.send_header(
-                    "Content-Disposition", f'attachment; filename="{reply.filename}"'
-                )
+                self.send_header("Content-Disposition", f'attachment; filename="{reply.filename}"')
             self.end_headers()
             self.wfile.write(body)
 
