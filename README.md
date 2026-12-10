@@ -111,12 +111,12 @@ Everything below lives in the local web viewer (`stryx view`) and in the CLI. Da
 
 | Feature | Where |
 | --- | --- |
-| **Branded PDF reports** - technical, executive, retest and attestation layouts with cover page, risk score, charts, compliance mapping, appendices and optional password encryption | Reports page, `stryx report` |
+| **Branded PDF reports** - technical, executive, retest, attestation and condensed (old / fixed / remaining only) layouts with cover page, risk score, charts, compliance mapping, appendices and optional password encryption | Reports page, `stryx report` |
 | **Personalised reports** - report title, client name, provider, prepared-by team, logo, accent colour, classification label, footer note, per-asset display names and section toggles, saved as defaults | Reports page, Settings |
 | **Finding triage** - status (open, in progress, snoozed, fixed, ignored, accepted risk), assignee, due date, notes | Issue detail |
 | **SLA due dates** - per-severity deadlines with overdue tracking | Settings, Dashboard |
 | **Analytics dashboard** - risk score and grade, severity and trend charts across runs | Dashboard |
-| **Run comparison / retest** - fixed, persisting and new findings between two runs | Compare runs |
+| **Run comparison / retest** - fixed, persisting and new findings between two runs, or follow findings across up to 5 earlier scans with optional AI-validated matching | Compare runs |
 | **Compliance mapping** - OWASP Top 10, PCI DSS, SOC 2, ISO 27001, NIST controls per finding | Findings, PDF |
 | **Webhooks** - Slack, Discord, Microsoft Teams and generic JSON on scan completion, report generation and triage | Integrations |
 | **Push findings** to a webhook, plus **Jira / Linear compatible CSV export** | Issue detail, exports |
@@ -139,7 +139,9 @@ stryx report new-run --type retest --baseline old-run
 stryx report my-run --password "s3cret"       # encrypted PDF
 ```
 
-Report types: `technical`, `executive`, `retest`, `attestation`.
+Report types: `technical`, `executive`, `retest`, `attestation`, `condensed`.
+
+`condensed` exports only the pages for earlier findings, what was fixed and what remains. It follows findings across up to five earlier scans of the same target (`--baselines RUN [RUN ...]`; the latest earlier runs by default). Add `--ai-match` to have your configured LLM validate whether a finding was seen before, instead of relying on fingerprints and similarity alone; judgements are cached in `~/.stryx/workspace/match_cache.json`. The same comparison (with a timeline grid) is on the Compare page of `stryx view`.
 
 ### Schedule recurring scans
 

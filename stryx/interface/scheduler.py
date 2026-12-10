@@ -162,6 +162,14 @@ def run_report(argv: list[str]) -> int:
     parser.add_argument("--client", help="Client name.")
     parser.add_argument("--provider", help="Provider name.")
     parser.add_argument("--baseline", help="Earlier run to compare against (retest reports).")
+    parser.add_argument(
+        "--baselines", nargs="+", metavar="RUN",
+        help="Up to 5 earlier runs for a condensed report (default: latest earlier runs).",
+    )
+    parser.add_argument(
+        "--ai-match", action="store_true",
+        help="Validate cross-run finding matches with the configured LLM (condensed).",
+    )
     parser.add_argument("--password", help="Encrypt the PDF with this password.")
     parser.add_argument("--out", help="Output file (default: ./<generated name>.pdf).")
     args = parser.parse_args(argv)
@@ -180,7 +188,18 @@ def run_report(argv: list[str]) -> int:
         if value:
             options[key] = value
     baseline = run_dir_for(args.baseline) if args.baseline else None
-    pdf, filename = build_report(run_dir, options, baseline_dir=baseline, password=args.password)
+    baselines = [run_dir_for(name) for name in args.baselines or []]
+    if len(baselines) > 5 or any(not d.is_dir() for d in baselines):
+        print("--baselines takes up to 5 existing runs.", file=sys.stderr)
+        return 1
+    try:
+        pdf, filename = build_report(
+            run_dir, options, baseline_dir=baseline, password=args.password,
+            baseline_dirs=baselines, ai_match=args.ai_match,
+        )
+    except ValueError as exc:
+        print(f"Cannot build report: {exc}", file=sys.stderr)
+        return 1
     target = Path(args.out or filename)
     target.write_bytes(pdf)
     workspace.audit("report.generated", run=run_dir.name, report_type=args.type, source="cli")

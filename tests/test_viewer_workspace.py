@@ -176,3 +176,19 @@ def test_clean_schedule_and_is_due() -> None:
     )
     assert cleaned is not None
     assert is_due({**cleaned, "lastRun": None})
+
+
+def test_history_api_and_condensed_pdf(client: Client) -> None:
+    suggested = client.json("GET", "/api/history?current=new")
+    assert suggested["max"] == 5
+    data = client.json("GET", "/api/history?current=new&baselines=old")
+    assert data["order"] == ["old", "new"]
+    assert {"previous", "fixed", "remaining", "new", "closure_rate"} <= set(data["summary"])
+    assert client.call("GET", "/api/history?current=new&baselines=a,b,c,d,e,f")[0] == 400
+    assert client.call("GET", "/api/history?current=new&baselines=ghost")[0] == 400
+    body = {"run": "new", "baselineRuns": ["old"], "options": {"reportType": "condensed"}}
+    status, pdf, _ = client.call("POST", "/api/report/pdf", body)
+    assert status == 200
+    assert pdf.startswith(b"%PDF")
+    body["baselineRuns"] = ["a", "b", "c", "d", "e", "f"]
+    assert client.call("POST", "/api/report/pdf", body)[0] == 400

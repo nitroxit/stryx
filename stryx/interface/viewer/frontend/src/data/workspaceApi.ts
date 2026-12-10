@@ -11,6 +11,7 @@ export const REPORT_TYPES = [
   { id: "executive", label: "Executive summary", desc: "Risk posture, key risks and recommendations for leadership." },
   { id: "retest", label: "Retest report", desc: "Remediated, persisting and new findings against a baseline run." },
   { id: "attestation", label: "Attestation letter", desc: "Short signed statement of the assessment outcome." },
+  { id: "condensed", label: "Condensed findings", desc: "Only the pages for old findings, what was fixed and what remains, across up to 5 earlier scans." },
 ] as const;
 
 export const REPORT_SECTIONS = [
@@ -125,6 +126,33 @@ export interface CompareResult {
   new: CompareRow[];
   fixed: CompareRow[];
   persisting: CompareRow[];
+}
+
+export type TrackStatus = "new" | "persisting" | "regressed" | "fixed";
+
+export interface HistoryTrack {
+  track: number;
+  title: string;
+  severity: Sev;
+  endpoint: string | null;
+  asset: string | null;
+  presence: boolean[];
+  severities: (Sev | null)[];
+  first_seen: string;
+  last_seen: string;
+  times_seen: number;
+  status: TrackStatus;
+  was_previous: boolean;
+  matches: { run: string; method: string; confidence: number; reason: string }[];
+}
+
+export interface HistoryResult {
+  current: string;
+  order: string[];
+  runs: { run: string; start_time: string | null; total: number; counts: Record<string, number>; risk: number }[];
+  tracks: HistoryTrack[];
+  ai: { requested: boolean; calls: number; cached: number; ai_matches: number; ai_rejections: number; fallbacks: number; errors: string[] };
+  summary: { previous: number; fixed: number; remaining: number; regressed: number; new: number; closure_rate: number };
 }
 
 export interface AssetRow {
@@ -250,6 +278,10 @@ export const api = {
   analytics: () => request<Analytics>("/api/analytics"),
   compare: (baseline: string, current: string) =>
     request<CompareResult>("/api/compare" + qs({ baseline, current })),
+  historySuggested: (current: string) =>
+    request<{ suggested: string[]; max: number }>("/api/history" + qs({ current })).then((r) => r.suggested),
+  history: (current: string, baselines: string[], ai: boolean) =>
+    request<HistoryResult>("/api/history" + qs({ current, baselines: baselines.join(","), ai: ai ? "1" : "0" })),
   assets: () => request<{ assets: AssetRow[] }>("/api/assets").then((r) => r.assets),
   search: (q: string) => request<{ results: SearchHit[] }>("/api/search" + qs({ q })).then((r) => r.results),
   audit: () => request<{ entries: AuditEntry[] }>("/api/audit").then((r) => r.entries),
@@ -260,13 +292,13 @@ export const api = {
   revokeShare: (token: string) => post<{ ok: boolean }>("/api/shares/revoke", { token }),
   exportRun: (run: string | null, format: string, poc: boolean) =>
     download("/api/export" + qs({ run, format, poc: poc ? "1" : "0" }), undefined, `stryx-export.${format}`),
-  pdf: (run: string | null, options: Partial<ReportOptions>, baselineRun: string | null, password: string) =>
+  pdf: (run: string | null, options: Partial<ReportOptions>, baselineRun: string | null, password: string, baselineRuns: string[] = [], aiMatch = false) =>
     download(
       "/api/report/pdf",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ run, options, baselineRun, password }),
+        body: JSON.stringify({ run, options, baselineRun, password, baselineRuns, aiMatch }),
       },
       "stryx-report.pdf"
     ),

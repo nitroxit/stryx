@@ -13,7 +13,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from stryx.core.paths import run_record_path
-from stryx.interface.viewer import exports, insights, integrations, workspace
+from stryx.interface.viewer import exports, history, insights, integrations, workspace
 from stryx.interface.viewer.transcript import read_run_summary
 
 
@@ -29,6 +29,7 @@ GET_ROUTES = frozenset(
         "/api/findings",
         "/api/analytics",
         "/api/compare",
+        "/api/history",
         "/api/assets",
         "/api/search",
         "/api/audit",
@@ -127,6 +128,9 @@ def handle_get(path: str, query: dict[str, list[str]], state: Any) -> Reply:
         result = insights.compare_runs(base, _q(query, "baseline"), _q(query, "current"))
         return _ok(result) if result is not None else _err(HTTPStatus.NOT_FOUND, "unknown run")
 
+    if path == "/api/history":
+        return _history_reply(query, base)
+
     run_dir = _run(state, _q(query, "run"))
     if run_dir is None:
         return _err(HTTPStatus.NOT_FOUND, "unknown run")
@@ -146,11 +150,41 @@ def handle_get(path: str, query: dict[str, list[str]], state: Any) -> Reply:
     return _err(HTTPStatus.NOT_FOUND, "unknown endpoint")
 
 
-def _pdf_reply(run_dir: Path, options: Any, baseline: Path | None, password: str | None) -> Reply:
+def _history_reply(query: dict[str, list[str]], base: Path) -> Reply:
+    current = _q(query, "current")
+    raw = _q(query, "baselines")
+    if not raw:
+        return _ok({"suggested": history.previous_runs(base, current), "max": history.MAX_BASELINES})
+    names = [n for n in raw.split(",") if n]
+    ai = _q(query, "ai") == "1"
+    try:
+        result = history.compare_history(base, current, names, ai=ai)
+    except history.HistoryError as exc:
+        return _err(HTTPStatus.BAD_REQUEST, str(exc))
+    if ai:
+        workspace.audit("history.ai_compared", run=current, baselines=names, calls=result["ai"]["calls"])
+    return _ok(result)
+
+
+def _pdf_reply(
+    run_dir: Path,
+    options: Any,
+    baseline: Path | None,
+    password: str | None,
+    baselines: list[Path] | None = None,
+    ai_match: bool = False,
+) -> Reply:
     from stryx.interface.viewer.report_pdf import build_report, normalize_options, report_title
 
     opts = _report_options(options)
-    pdf, filename = build_report(run_dir, opts, baseline_dir=baseline, password=password or None)
+    pdf, filename = build_report(
+        run_dir,
+        opts,
+        baseline_dir=baseline,
+        password=password or None,
+        baseline_dirs=baselines,
+        ai_match=ai_match,
+    )
     normalized = normalize_options(opts)
     title = report_title(read_run_summary(run_dir), normalized)
     workspace.audit(
@@ -217,8 +251,25 @@ def handle_post(path: str, body: dict[str, Any], state: Any) -> Reply:
             baseline = _run(state, body.get("baselineRun"))
             if baseline is None:
                 return _err(HTTPStatus.NOT_FOUND, "unknown baseline run")
+        raw_runs = body.get("baselineRuns")
+        baselines: list[Path] = []
+        if isinstance(raw_runs, list):
+            if len(raw_runs) > history.MAX_BASELINES:
+                return _err(HTTPStatus.BAD_REQUEST, f"compare at most {history.MAX_BASELINES} earlier runs")
+            for name in raw_runs:
+                found = _run(state, str(name)) if name else None
+                if found is None:
+                    return _err(HTTPStatus.NOT_FOUND, "unknown baseline run")
+                baselines.append(found)
+        if not baselines and baseline is not None:
+            baselines = [baseline]
         password = str(body.get("password") or "")[:128]
-        return _pdf_reply(run_dir, body.get("options"), baseline, password)
+        try:
+            return _pdf_reply(
+                run_dir, body.get("options"), baseline, password, baselines, bool(body.get("aiMatch"))
+            )
+        except history.HistoryError as exc:
+            return _err(HTTPStatus.BAD_REQUEST, str(exc))
     if path == "/api/shares":
         share = workspace.create_share(
             run_dir.name, days=int(body.get("days") or 7), include_poc=bool(body.get("includePoc"))

@@ -31,7 +31,7 @@ stryx -n -t ./ --scan-mode quick --max-budget 10  # headless scan; always use -n
 - Requires Python 3.12+, Docker running, and Go 1.24+. Scans take minutes (`quick`) to hours (`deep`) — run in the background.
 - Exit codes (headless): `0` clean, `1` fatal error, `2` vulnerabilities found. A `0` only covers what was analyzed — check `run.json` (`status`, `llm_usage.cost` vs the budget) before calling a run clean.
 - Artifacts in `stryx_runs/<run-name>/`: `penetration_test_report.md`, `vulnerabilities/*.md`, `vulnerabilities.json`, `findings.sarif` (SARIF 2.1.0), `run.json`.
-- `stryx report [run] --type technical|executive|retest|attestation --title --client --provider --baseline --password --out` builds a branded PDF.
+- `stryx report [run] --type technical|executive|retest|attestation|condensed --title --client --provider --baseline --baselines --ai-match --password --out` builds a branded PDF.
 - `stryx schedule add|list|remove|run` manages recurring scans.
 - `stryx view` opens a local web UI with triage, analytics, compare, exports, share links, and webhooks.
 - Only scan targets the user is authorized to test.

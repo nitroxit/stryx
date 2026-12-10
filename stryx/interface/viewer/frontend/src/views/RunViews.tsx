@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
-import { api, type CompareRow } from "@/data/workspaceApi";
+import { api, type CompareRow, type HistoryResult, type TrackStatus } from "@/data/workspaceApi";
 import type { RunsPayload } from "@/data/serverSource";
 import { btnGhost, btnPrimary, card, Empty, inputCls, Loading, Notice, PageHeader, SevPill, Field, useAsync } from "./ui";
 
@@ -37,6 +37,135 @@ function Rows({ title, rows, tone }: { title: string; rows: CompareRow[]; tone: 
   );
 }
 
+const MAX_BASELINES = 5;
+
+export function BaselinePicker({ runs, current, value, onChange, ai, onAi }: {
+  runs: RunsPayload | null;
+  current: string;
+  value: string[];
+  onChange: (v: string[]) => void;
+  ai: boolean;
+  onAi: (v: boolean) => void;
+}) {
+  const options = runs?.runs.filter((r) => r.name !== current) ?? [];
+  const toggle = (name: string) =>
+    onChange(value.includes(name) ? value.filter((n) => n !== name) : value.length < MAX_BASELINES ? [...value, name] : value);
+  const suggest = async () => onChange(await api.historySuggested(current));
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-medium text-[#888]">Earlier scans to compare against ({value.length}/{MAX_BASELINES})</p>
+        <button className={btnGhost} onClick={() => void suggest()} disabled={!current}>Use latest of this target</button>
+      </div>
+      <div className="grid max-h-48 gap-1 overflow-auto sm:grid-cols-2">
+        {options.map((r) => (
+          <label key={r.name} className="flex cursor-pointer items-center gap-2 text-sm text-[#ccc]">
+            <input type="checkbox" checked={value.includes(r.name)} disabled={!value.includes(r.name) && value.length >= MAX_BASELINES} onChange={() => toggle(r.name)} />
+            <span className="truncate">{r.name} {r.target ? `(${r.target})` : ""}</span>
+          </label>
+        ))}
+        {options.length === 0 && <p className="text-sm text-[#666]">No other runs available.</p>}
+      </div>
+      <label className="flex cursor-pointer items-center gap-2 text-sm text-[#ccc]">
+        <input type="checkbox" checked={ai} onChange={(e) => onAi(e.target.checked)} />
+        Validate matches with AI (uses your configured LLM; results are cached)
+      </label>
+    </div>
+  );
+}
+
+const STATUS_TONE: Record<TrackStatus, string> = {
+  new: "#f87171",
+  persisting: "#fbbf24",
+  regressed: "#fb923c",
+  fixed: "#34d399",
+};
+
+function HistoryGrid({ data }: { data: HistoryResult }) {
+  const { summary: s, ai } = data;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-4 text-center sm:grid-cols-5">
+        {([["Previously found", s.previous, "#fff"], ["Fixed", s.fixed, STATUS_TONE.fixed], ["Remaining", s.remaining, STATUS_TONE.persisting], ["Regressed", s.regressed, STATUS_TONE.regressed], ["New", s.new, STATUS_TONE.new]] as const).map(([label, n, tone]) => (
+          <div key={label} className={card}><p className="text-3xl font-semibold" style={{ color: tone }}>{n}</p><p className="text-xs text-[#888]">{label}</p></div>
+        ))}
+      </div>
+      <p className="text-sm text-[#888]">
+        Closure rate {s.closure_rate}%.
+        {ai.requested && ` AI judged ${ai.calls} new, reused ${ai.cached} cached: ${ai.ai_matches} linked, ${ai.ai_rejections} rejected.`}
+      </p>
+      {ai.fallbacks > 0 && (
+        <Notice kind="error">
+          AI validation was unavailable for {ai.fallbacks} finding{ai.fallbacks === 1 ? "" : "s"}; similarity matching was used instead. {ai.errors[0] ?? ""}
+        </Notice>
+      )}
+      <div className={`${card} overflow-x-auto`}>
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="text-xs text-[#888]">
+              <th className="pb-2 pr-3">Finding</th>
+              {data.order.map((r) => <th key={r} className="px-2 pb-2 text-center" title={r}>{r.length > 12 ? `${r.slice(0, 11)}…` : r}</th>)}
+              <th className="pb-2 pl-3">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.tracks.map((t) => (
+              <tr key={t.track} className="border-t border-[#1a1a1a]">
+                <td className="max-w-xs py-2 pr-3">
+                  <div className="flex items-center gap-2"><SevPill severity={t.severity} /><span className="truncate text-white" title={t.title}>{t.title}</span></div>
+                </td>
+                {t.presence.map((seen, i) => (
+                  <td key={data.order[i]} className="px-2 text-center" title={t.matches.find((m) => m.run === data.order[i])?.reason || undefined}>
+                    <span style={{ color: seen ? STATUS_TONE.persisting : "#333" }}>{seen ? "●" : "·"}</span>
+                    {t.matches.some((m) => m.run === data.order[i] && m.method === "ai") && <span className="ml-0.5 text-[10px] text-emerald-400">AI</span>}
+                  </td>
+                ))}
+                <td className="pl-3 text-xs font-medium" style={{ color: STATUS_TONE[t.status] }}>{t.status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {data.tracks.length === 0 && <p className="text-sm text-[#666]">No findings in these runs.</p>}
+      </div>
+    </div>
+  );
+}
+
+export function HistoryPanel({ runs }: { runs: RunsPayload | null }) {
+  const [current, setCurrent] = useState("");
+  const [baselines, setBaselines] = useState<string[]>([]);
+  const [ai, setAi] = useState(false);
+  const [data, setData] = useState<HistoryResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setData(await api.history(current, baselines, ai));
+    } catch (e) {
+      setData(null);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-4">
+      <div className={`${card} space-y-4`}>
+        <h2 className="text-sm font-semibold text-white">History across up to {MAX_BASELINES} earlier scans</h2>
+        <RunSelect runs={runs} value={current} onChange={(v) => { setCurrent(v); setBaselines(baselines.filter((b) => b !== v)); }} label="Current scan" />
+        <BaselinePicker runs={runs} current={current} value={baselines} onChange={setBaselines} ai={ai} onAi={setAi} />
+        <button className={btnPrimary} onClick={() => void run()} disabled={busy || !current || baselines.length === 0}>
+          {busy ? "Comparing..." : "Compare history"}
+        </button>
+      </div>
+      {error && <Notice kind="error">Could not compare ({error}).</Notice>}
+      {data && <HistoryGrid data={data} />}
+    </div>
+  );
+}
+
 export function CompareView({ runs }: { runs: RunsPayload | null }) {
   const [baseline, setBaseline] = useState("");
   const [current, setCurrent] = useState("");
@@ -66,6 +195,7 @@ export function CompareView({ runs }: { runs: RunsPayload | null }) {
         </>
       )}
       {!baseline || !current ? <Empty>Pick two runs to compare.</Empty> : null}
+      <HistoryPanel runs={runs} />
     </div>
   );
 }
