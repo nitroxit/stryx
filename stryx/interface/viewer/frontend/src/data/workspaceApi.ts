@@ -165,6 +165,7 @@ export interface ScanJob {
   started: string;
   state: string;
   exit_code: number | null;
+  has_record: boolean;
 }
 
 export interface FollowUpHost {

@@ -17,6 +17,7 @@ import threading
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from stryx.core.paths import run_record_path
 from stryx.interface.viewer import retests, workspace
 from stryx.interface.viewer.transcript import read_run_summary
 
@@ -138,7 +139,9 @@ def start(
 def _with_state(job: dict[str, Any], base_dir: Path) -> dict[str, Any]:
     process = _processes.get(job["id"])
     code = process.poll() if process is not None else None
-    record = read_run_summary(base_dir / job["run"])
+    run_dir = base_dir / job["run"]
+    has_record = run_record_path(run_dir).is_file()
+    record = read_run_summary(run_dir) if has_record else {}
     if record.get("finished"):
         state = str(record.get("status") or "completed")
     elif process is not None and code is None:
@@ -147,7 +150,7 @@ def _with_state(job: dict[str, Any], base_dir: Path) -> dict[str, Any]:
         state = "failed" if code not in (0, 2) else "completed"
     else:
         state = str(record.get("status") or "unknown")
-    return {**job, "state": state, "exit_code": code}
+    return {**job, "state": state, "exit_code": code, "has_record": has_record}
 
 
 def jobs(base_dir: Path) -> list[dict[str, Any]]:

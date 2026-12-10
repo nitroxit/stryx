@@ -27,6 +27,7 @@ import {
   fetchVulnerabilities,
   parseMcpConnectionStatus,
   type LoadedRun,
+  type RunListEntry,
   type RunsPayload,
 } from "@/data/serverSource";
 import { runTitle } from "@/lib/target-utils";
@@ -37,10 +38,11 @@ import { TrustToast } from "@/components/TrustToast";
 import Dashboard from "@/views/Dashboard";
 import ReportBuilder from "@/views/ReportBuilder";
 import { AssetsView, AuditView, CompareView, SearchView } from "@/views/RunViews";
-import { FollowUpView, NewScanView } from "@/views/ScanViews";
+import { FollowUpView, KindBadge, NewScanView } from "@/views/ScanViews";
 import { IntegrationsView, SchedulesView, SettingsView } from "@/views/ConfigViews";
 import ScanAssets from "@/views/ScanAssets";
-import type { RunAction } from "@/data/workspaceApi";
+import { api, type RunAction, type ScanJob } from "@/data/workspaceApi";
+import { Loading, Notice, useAsync } from "@/views/ui";
 
 export type View =
   | "overview"
@@ -83,6 +85,7 @@ const POLL_MS = 500;
 
 export default function App() {
   const [activeRun, setActiveRun] = useState<string | null>(null);
+  const [activeJob, setActiveJob] = useState<ScanJob | null>(null);
   const [runRevision, setRunRevision] = useState(0);
   const [run, setRun] = useState<LoadedRun | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -117,11 +120,34 @@ export default function App() {
       });
   }, [refreshRuns]);
 
+  useEffect(() => {
+    if (!activeJob || activeJob.state !== "running") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      try {
+        const job = (await api.scanJobs()).find((item) => item.id === activeJob.id);
+        if (cancelled) return;
+        if (!job || job.state !== "running" || job.has_record) {
+          setActiveJob(job?.has_record ? null : job ?? { ...activeJob, state: "unknown" });
+          void refreshRuns();
+          return;
+        }
+      } catch {
+        if (cancelled) return;
+      }
+      timer = setTimeout(check, 1000);
+    };
+    timer = setTimeout(check, 1000);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [activeJob, refreshRuns]);
+
   // Live polling, scoped to the active run. Re-runs when the active run changes
   // so switching to a past run (?run=<name>) reloads its data; a finished run
   // does a single full fetch and stops.
   const finishedRef = useRef(false);
   useEffect(() => {
+    if (activeJob) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     finishedRef.current = false;
@@ -192,7 +218,7 @@ export default function App() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [activeRun, runRevision]);
+  }, [activeJob, activeRun, runRevision]);
 
   const counts = useMemo(
     () => (run ? severityCounts(run.vulnerabilities) : null),
@@ -254,6 +280,7 @@ export default function App() {
   }, []);
 
   const selectRun = useCallback((name: string) => {
+    setActiveJob(null);
     setActiveRun(name);
     setRunRevision((value) => value + 1);
     setSelectedId(null);
@@ -262,6 +289,13 @@ export default function App() {
     // Reset the guard so the per-run default applies to the newly selected run.
     initialViewAppliedRef.current = false;
   }, []);
+
+  const openJob = (job: ScanJob) => {
+    selectRun(job.run);
+    if (!job.has_record) setActiveJob(job);
+    void refreshRuns();
+    setView("overview");
+  };
 
   const onHistoryChanged = (name: string, action: RunAction) => {
     void refreshRuns();
@@ -311,12 +345,16 @@ export default function App() {
             </div>
             {run && <LiveIndicator finished={run.finished} status={run.summary.status} />}
             <div className="ml-auto flex items-center gap-3">
-              {runs && runs.runs.length > 0 && (
+              {(activeJob || !!runs?.runs.length) && (
                 <RunSwitcher
-                  runs={runs}
-                  activeRun={activeRun}
+                  runs={runs?.runs ?? []}
+                  activeRun={activeRun ?? run?.summary.runName ?? null}
+                  activeJob={activeJob}
                   launchedName={runTitle(run?.summary.targets[0] ?? null, run?.summary.runName ?? run?.summary.runId ?? "Current run")}
-                  onSelect={(name) => { selectRun(name); setView("overview"); }}
+                  onSelect={(name) => {
+                    if (name !== activeJob?.run) selectRun(name);
+                    setView("overview");
+                  }}
                 />
               )}
               <button className="text-sm text-[#aaa] hover:text-white lg:hidden" onClick={openHistory}>History</button>
@@ -339,9 +377,9 @@ export default function App() {
             className="animate-page-in space-y-6"
           >
           {view === "scan" ? (
-            <NewScanView onOpenRun={(name) => { void refreshRuns(); selectRun(name); setView("overview"); }} />
+            <NewScanView onOpenRun={openJob} />
           ) : view === "followup" ? (
-            <FollowUpView onOpenRun={(name) => { void refreshRuns(); selectRun(name); setView("overview"); }} />
+            <FollowUpView onOpenRun={openJob} />
           ) : view === "reports" ? (
             <ReportBuilder activeRun={activeRun} runs={runs} />
           ) : view === "dashboard" ? (
@@ -375,6 +413,8 @@ export default function App() {
               <PastRunsView runs={runs} activeRun={activeRun}
                 onSelectRun={(name) => { selectRun(name); setView("overview"); }} onChanged={onHistoryChanged} />
             </div>
+          ) : activeJob ? (
+            <LaunchStatus job={activeJob} />
           ) : !run && !error ? (
             <div className="rounded-xl border border-[#222] bg-[rgba(255,255,255,0.02)] p-10 text-center">
               <div className="w-6 h-6 mx-auto mb-3 rounded-full border-2 border-[#333] border-t-white animate-spin" />
@@ -443,54 +483,103 @@ export default function App() {
   );
 }
 
+function LaunchStatus({ job }: { job: ScanJob }) {
+  const starting = job.state === "running";
+  const { data: log, loading, error } = useAsync(
+    () => starting ? Promise.resolve("") : api.scanLog(job.run),
+    [job.run, starting],
+  );
+  return (
+    <section className="space-y-4" aria-live="polite">
+      <h1 className="text-2xl font-semibold text-white">{runTitle(job.target, job.run)}</h1>
+      <div className="flex items-center gap-2 text-sm text-[#aaa]"><KindBadge kind={job.kind} />{job.run}</div>
+      {starting ? (
+        <><Loading /><p className="text-center text-sm text-[#aaa]">Waiting for the run record.</p></>
+      ) : (
+        <>
+          <Notice kind="error">
+            {job.state === "failed" ? "The process exited before saving a run record." : "This run has no saved record."}
+            {job.exit_code != null && ` Exit code ${job.exit_code}.`}
+          </Notice>
+          {loading && <Loading />}
+          <h2 className="text-sm font-semibold">Launcher log</h2>
+          <pre className="max-h-72 overflow-auto rounded-lg border border-[#222] p-3 text-xs text-[#aaa]">
+            {log || error || "No launcher output available."}
+          </pre>
+        </>
+      )}
+    </section>
+  );
+}
+
+function runStarted(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso.trim().replace(" UTC", "Z").replace(" ", "T"));
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
 function RunSwitcher({
   runs,
   activeRun,
+  activeJob,
   launchedName,
   onSelect,
 }: {
-  runs: RunsPayload;
+  runs: RunListEntry[];
   activeRun: string | null;
+  activeJob: ScanJob | null;
   launchedName: string;
   onSelect: (name: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const activeEntry = runs.runs.find((r) => r.name === activeRun);
-  const current = activeEntry ? runTitle(activeEntry.target, activeEntry.name) : launchedName;
+  const activeEntry = runs.find((r) => r.name === activeRun);
+  const current = activeJob ?? activeEntry;
+  const name = current ? runTitle(current.target, activeRun ?? launchedName) : launchedName;
+  const entries = activeJob && !activeEntry ? [{
+    name: activeJob.run, target: activeJob.target, scan_mode: activeJob.scan_mode,
+    status: activeJob.state === "running" ? "starting" : activeJob.state,
+    start_time: activeJob.started, kind: activeJob.kind,
+  }, ...runs] : runs;
   return (
-    <div className="relative">
+    <div className="relative" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
       <button
         onClick={() => setOpen((o) => !o)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
         aria-label="Switch pentest"
+        aria-expanded={open}
         className="flex items-center gap-2 rounded-lg border border-[#3a3a3a] bg-[rgba(255,255,255,0.05)] px-3 py-2 text-sm text-white transition-colors hover:border-[#555] hover:bg-[rgba(255,255,255,0.09)]"
       >
         <History className="h-4 w-4 flex-shrink-0 text-[#888]" aria-hidden="true" />
         <span className="flex-shrink-0 text-[#888]">Pentest</span>
-        <span className="max-w-[260px] truncate font-medium">{current}</span>
+        <span className="max-w-[min(40vw,260px)] truncate font-medium" title={activeRun ?? undefined}>{name}</span>
+        {current && <KindBadge kind={current.kind ?? "scan"} />}
         <ChevronDown className="h-4 w-4 flex-shrink-0 text-[#aaa]" aria-hidden="true" />
       </button>
       {open && (
         <div
-          className="absolute right-0 z-50 mt-2 max-h-96 w-96 overflow-y-auto rounded-xl py-1.5 shadow-2xl"
+          className="absolute right-0 z-50 mt-2 max-h-96 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl py-1.5 shadow-2xl"
           style={{ border: "1px solid #3a3a3a", background: "#0a0a0a" }}
         >
           <div className="border-b border-[#222] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-[#666]">
             Switch pentest
           </div>
-          {runs.runs.map((r) => {
+          {entries.map((r) => {
             const active = r.name === activeRun;
             return (
               <button
                 key={r.name}
-                onMouseDown={() => onSelect(r.name)}
+                aria-current={active ? "true" : undefined}
+                onClick={() => { setOpen(false); onSelect(r.name); }}
                 className={`flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-[rgba(255,255,255,0.06)] ${
                   active ? "bg-[rgba(255,255,255,0.04)] text-white" : "text-[#aaa]"
                 }`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{runTitle(r.target, r.name)}</span>
-                  {r.target && <span className="block truncate font-mono text-xs text-[#666]">{r.target}</span>}
+                  <span className="flex items-center gap-2"><span className="truncate font-medium">{runTitle(r.target, r.name)}</span><KindBadge kind={r.kind ?? "scan"} /></span>
+                  <span className="block truncate text-xs capitalize text-[#aaa]">{[runStarted(r.start_time), r.scan_mode, r.status].filter(Boolean).join(" · ")}</span>
+                  <span className="block break-all font-mono text-xs text-[#888]">{r.name}</span>
                 </span>
                 {active && <span className="h-2 w-2 flex-shrink-0 rounded-full bg-emerald-400" />}
               </button>

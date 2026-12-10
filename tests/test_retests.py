@@ -156,7 +156,10 @@ def test_launcher_starts_and_stops(base: Path, popen: list[FakeProcess]) -> None
     assert job["run"].startswith("retest-a-example_")
     assert retests.run_kind(base / job["run"]) == "retest"
     assert job["state"] == "running"
+    assert job["has_record"] is False
     assert [j["id"] for j in launcher.jobs(base)] == [job["id"]]
+    (base / job["run"] / "run.json").write_text('{"status":"running"}', encoding="utf-8")
+    assert launcher.jobs(base)[0]["has_record"] is True
     assert launcher.stop(job["id"]) is True
     assert launcher.stop(job["id"]) is False
     for target in ("-x", "", "a\nb"):

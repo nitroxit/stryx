@@ -62,7 +62,7 @@ function ModeSelect({ value, onChange }: { value: string; onChange: (v: string) 
   );
 }
 
-export function JobsPanel({ onOpenRun, refreshKey, kind }: { onOpenRun: (run: string) => void; refreshKey: number; kind?: "scan" | "retest" }) {
+export function JobsPanel({ onOpenRun, refreshKey, kind }: { onOpenRun: (job: ScanJob) => void; refreshKey: number; kind?: "scan" | "retest" }) {
   const [jobs, setJobs] = useState<ScanJob[] | null>(null);
   const [logRun, setLogRun] = useState<string | null>(null);
   const [log, setLog] = useState("");
@@ -104,7 +104,7 @@ export function JobsPanel({ onOpenRun, refreshKey, kind }: { onOpenRun: (run: st
             {j.state === "running" && (
               <button className={btnGhost} onClick={() => void api.stopScan(j.id)}><Square className="h-3.5 w-3.5" />Stop</button>
             )}
-            {j.state !== "failed" && <button className={btnGhost} onClick={() => onOpenRun(j.run)}>Open</button>}
+            <button className={btnGhost} onClick={() => onOpenRun(j)}>Open</button>
           </div>
           {logRun === j.run && (
             <pre className="max-h-64 overflow-auto rounded-lg border border-[#222] bg-black p-3 font-mono text-[11px] leading-relaxed text-[#aaa]">{log || "No output yet."}</pre>
@@ -115,7 +115,7 @@ export function JobsPanel({ onOpenRun, refreshKey, kind }: { onOpenRun: (run: st
   );
 }
 
-export function NewScanView({ onOpenRun }: { onOpenRun: (run: string) => void }) {
+export function NewScanView({ onOpenRun }: { onOpenRun: (job: ScanJob) => void }) {
   const [target, setTarget] = useState("");
   const [mode, setMode] = useState("standard");
   const [instruction, setInstruction] = useState("");
@@ -290,7 +290,7 @@ function ScanCard({
   );
 }
 
-export function FollowUpView({ onOpenRun }: { onOpenRun: (run: string) => void }) {
+export function FollowUpView({ onOpenRun }: { onOpenRun: (job: ScanJob) => void }) {
   const hosts = useAsync(() => api.followUpHosts(), []);
   const [host, setHost] = useState<string | null>(null);
   const scans = useAsync(() => (host ? api.followUpScans(host) : Promise.resolve([])), [host]);
@@ -299,7 +299,6 @@ export function FollowUpView({ onOpenRun }: { onOpenRun: (run: string) => void }
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
   const total = useMemo(() => Object.values(selected).reduce((n, s) => n + s.size, 0), [selected]);
 
   const pickHost = (target: string) => {
@@ -317,9 +316,7 @@ export function FollowUpView({ onOpenRun }: { onOpenRun: (run: string) => void }
         .filter(([, ids]) => ids.size > 0)
         .map(([run, ids]) => ({ run, ids: [...ids] }));
       const job = await api.startRetest(host, selections, mode, instruction);
-      setMessage({ kind: "ok", text: `Started retest ${job.run} for ${job.references} finding${job.references === 1 ? "" : "s"}.` });
-      setSelected({});
-      setRefreshKey((k) => k + 1);
+      onOpenRun(job);
     } catch (e) {
       setMessage({ kind: "error", text: `Could not start the retest (${(e as Error).message}).` });
     } finally {
@@ -384,7 +381,7 @@ export function FollowUpView({ onOpenRun }: { onOpenRun: (run: string) => void }
           )}
         </div>
       </div>
-      <JobsPanel onOpenRun={onOpenRun} refreshKey={refreshKey} kind="retest" />
+      <JobsPanel onOpenRun={onOpenRun} refreshKey={0} kind="retest" />
     </div>
   );
 }
